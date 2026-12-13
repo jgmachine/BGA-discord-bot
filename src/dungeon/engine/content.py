@@ -1,0 +1,207 @@
+"""Loads the dungeon's YAML content into simple, read-only definitions."""
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+CONTENT_DIR = Path(__file__).resolve().parent.parent / "content"
+ART_DIR = Path(__file__).resolve().parent.parent / "art"
+
+SLOTS = ("weapon", "offhand", "armor", "trinket", "consumable")
+EQUIP_SLOTS = ("weapon", "offhand", "armor", "trinket1", "trinket2")
+FAMILIES = {"dagger", "hammer", "whip", "spear", "tome", "shield", "lantern", "flask"}
+MOD_KEYS = {"might", "agility", "wits", "vitality", "damage", "armor", "hp", "crit", "dodge",
+            "heal", "coins", "xp", "loot", "warmth", "stun", "bag"}
+
+
+@dataclass(frozen=True)
+class MonsterDef:
+    id: str
+    name: str
+    emoji: str
+    floors: tuple
+    weight: int
+    hp: int
+    damage: tuple
+    armor: int
+    xp: int
+    verb: str
+    art: str
+    flavor: str
+    boss: bool = False
+
+
+@dataclass(frozen=True)
+class ObstacleDef:
+    id: str
+    kind: str  # lock | trap | hazard
+    name: str
+    emoji: str
+    floors: tuple
+    weight: int
+    progress: int
+    xp: int
+    art: str
+    flavor: str
+    damage: tuple = (0, 0)
+    timer: int = 0
+
+
+@dataclass(frozen=True)
+class ItemDef:
+    id: str
+    name: str
+    slot: str
+    value: int
+    weight: int
+    floors: tuple
+    flavor: str
+    family: str = None
+    damage: tuple = None
+    mods: dict = field(default_factory=dict)
+    aura: dict = field(default_factory=dict)  # bonuses for the whole party
+    block: float = 0.0
+    effect: str = None
+    amount: int = 0
+    starter: bool = False
+
+
+@dataclass(frozen=True)
+class AffixDef:
+    id: str
+    name: str
+    kind: str  # prefix | suffix
+    slots: tuple
+    mods: dict
+
+
+@dataclass(frozen=True)
+class RoomDef:
+    id: str
+    name: str
+    art: str
+    flavor: str
+    zone: str
+
+
+@dataclass(frozen=True)
+class FloorDef:
+    number: int
+    zone: str
+    rooms: int
+    level: int = 1   # the level this floor is meant for (veterans earn less far above it)
+    boss: str = None
+    boss_room: str = None
+
+
+@dataclass
+class Content:
+    monsters: dict
+    obstacles: dict
+    items: dict
+    affixes: dict
+    zones: dict    # zone id -> {"name", "art", "rooms": [room ids], "boss_rooms": [ids]}
+    rooms: dict    # room id -> RoomDef (normal and boss rooms)
+    floors: dict   # number -> FloorDef
+    town: dict
+
+    @property
+    def last_floor(self):
+        return max(self.floors)
+
+    def starters(self):
+        return [i for i in self.items.values() if i.starter]
+
+    def art_names(self):
+        """Every art name the content refers to."""
+        names = {m.art for m in self.monsters.values()}
+        names |= {o.art for o in self.obstacles.values()}
+        names |= {r.art for r in self.rooms.values()}
+        names |= {z["art"] for z in self.zones.values()}
+        names.add(self.town["art"])
+        return names
+
+
+def _load(name, base):
+    return yaml.safe_load((base / name).read_text()) or {}
+
+
+def load_content(base=CONTENT_DIR):
+    monsters = {
+        mid: MonsterDef(id=mid, floors=tuple(m.pop("floors")), damage=tuple(m.pop("damage")), **m)
+        for mid, m in _load("monsters.yaml", base).items()
+    }
+    obstacles = {}
+    for oid, o in _load("obstacles.yaml", base).items():
+        o["floors"] = tuple(o["floors"])
+        o["damage"] = tuple(o.get("damage", (0, 0)))
+        obstacles[oid] = ObstacleDef(id=oid, **o)
+    items = {}
+    for iid, i in _load("items.yaml", base).items():
+        i["floors"] = tuple(i["floors"])
+        if "damage" in i:
+            i["damage"] = tuple(i["damage"])
+        i["mods"] = dict(i.get("mods") or {})
+        i["aura"] = dict(i.get("aura") or {})
+        items[iid] = ItemDef(id=iid, **i)
+    affixes = {}
+    for kind, group in _load("affixes.yaml", base).items():
+        for aid, a in group.items():
+            affixes[aid] = AffixDef(id=aid, name=a["name"],
+                                    kind="prefix" if kind == "prefixes" else "suffix",
+                                    slots=tuple(a["slots"]), mods=dict(a["mods"]))
+    world = _load("world.yaml", base)
+    zones, rooms = {}, {}
+    for zid, z in world["zones"].items():
+        zones[zid] = {"name": z["name"], "art": z["art"],
+                      "rooms": list(z["rooms"]), "boss_rooms": list(z.get("boss_rooms", {}))}
+        for rid, r in {**z["rooms"], **z.get("boss_rooms", {})}.items():
+            rooms[rid] = RoomDef(id=rid, zone=zid, **r)
+    floors = {int(n): FloorDef(number=int(n), **f) for n, f in world["floors"].items()}
+    return Content(monsters=monsters, obstacles=obstacles, items=items, affixes=affixes,
+                   zones=zones, rooms=rooms, floors=floors, town=world["town"])
+
+
+def validate(content):
+    """Problems with the content, as a list of strings (empty means fine)."""
+    problems = []
+    for m in content.monsters.values():
+        if not set(m.floors) <= set(content.floors):
+            problems.append(f"monster {m.id}: floors {m.floors} not all defined")
+        if m.damage[0] > m.damage[1] or m.hp <= 0:
+            problems.append(f"monster {m.id}: bad hp/damage")
+    for o in content.obstacles.values():
+        if o.kind not in ("lock", "trap", "hazard"):
+            problems.append(f"obstacle {o.id}: unknown kind {o.kind}")
+        if o.kind == "hazard" and o.timer < 1:
+            problems.append(f"obstacle {o.id}: hazard needs a timer")
+    for i in content.items.values():
+        if i.slot not in SLOTS:
+            problems.append(f"item {i.id}: unknown slot {i.slot}")
+        if i.slot == "weapon" and (i.family not in FAMILIES or not i.damage):
+            problems.append(f"item {i.id}: weapons need a family and damage")
+        if i.slot == "offhand" and i.family not in ("shield", "lantern", "flask"):
+            problems.append(f"item {i.id}: off-hands need a shield/lantern/flask family")
+        if i.slot == "consumable" and i.effect not in ("heal", "warmth", "throw"):
+            problems.append(f"item {i.id}: unknown consumable effect {i.effect}")
+        if not set(i.mods) <= MOD_KEYS:
+            problems.append(f"item {i.id}: unknown mods {set(i.mods) - MOD_KEYS}")
+        if not set(i.aura) <= MOD_KEYS - {"bag", "warmth"}:
+            problems.append(f"item {i.id}: unsupported aura {set(i.aura)}")
+    for a in content.affixes.values():
+        if not set(a.mods) <= MOD_KEYS:
+            problems.append(f"affix {a.id}: unknown mods {set(a.mods) - MOD_KEYS}")
+        if not set(a.slots) <= set(SLOTS):
+            problems.append(f"affix {a.id}: unknown slots")
+    for f in content.floors.values():
+        if f.zone not in content.zones:
+            problems.append(f"floor {f.number}: unknown zone {f.zone}")
+        if f.boss and f.boss not in content.monsters:
+            problems.append(f"floor {f.number}: unknown boss {f.boss}")
+        if f.boss_room and f.boss_room not in content.rooms:
+            problems.append(f"floor {f.number}: unknown boss room {f.boss_room}")
+        if not any(f.number in m.floors and not m.boss and m.weight for m in content.monsters.values()):
+            problems.append(f"floor {f.number}: no monsters")
+    if not content.starters():
+        problems.append("no starter weapons")
+    return problems

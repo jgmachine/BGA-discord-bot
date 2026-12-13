@@ -59,6 +59,7 @@ class BGABot:
             "src.counting.counting_game",
             "src.events",
             "src.community_cal.cog",
+            "src.dungeon.cog",
         ]
         loaded = 0
         for ext in extensions:

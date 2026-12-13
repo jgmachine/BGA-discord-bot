@@ -1,0 +1,45 @@
+# Zones, rooms and floors. Art names point into src/dungeon/art (see prompts.json).
+
+zones:
+  toy-workshop:
+    name: The Toy Workshop
+    art: zones/toy-workshop
+    rooms:
+      assembly-hall:
+        name: The Assembly Hall
+        art: rooms/assembly-hall
+        flavor: Conveyor belts creak along on their own, carrying half-built toys to no one.
+      paint-shop:
+        name: The Paint Shop
+        art: rooms/paint-shop
+        flavor: Every surface is tacky with candy-apple red. Something giggles behind the drying racks.
+      wrapping-station:
+        name: The Wrapping Station
+        art: rooms/wrapping-station
+        flavor: Mountains of torn paper and curling ribbon. One pile shifts when you look away.
+      conveyor-gallery:
+        name: The Conveyor Gallery
+        art: rooms/conveyor-gallery
+        flavor: Rickety catwalks over a sea of rattling belts. Far below, something rides them in circles.
+      toy-hospital:
+        name: The Toy Hospital
+        art: rooms/toy-hospital
+        flavor: Rows of tiny cots hold dolls with stitched-on smiles. The patients are awake.
+      elf-bunkhouse:
+        name: The Elf Bunkhouse
+        art: rooms/elf-bunkhouse
+        flavor: Hundreds of tiny beds, all empty. All still warm.
+    boss_rooms:
+      nutcrackers-gate:
+        name: The Nutcracker's Gate
+        art: rooms/nutcrackers-gate
+        flavor: A great oak door carved with marching soldiers. Something enormous stands at attention before it.
+
+floors:
+  1: {zone: toy-workshop, rooms: 3, level: 1}
+  2: {zone: toy-workshop, rooms: 4, level: 3}
+  3: {zone: toy-workshop, rooms: 4, level: 5, boss: nutcracker-sentry, boss_room: nutcrackers-gate}
+
+town:
+  name: The North Pole Infirmary
+  art: town/infirmary

@@ -35,20 +35,25 @@ has moments to look forward to.
 - There is **one expedition at a time** in #the-dungeon, shown as a single
   message the bot keeps updating: the room's art, its situation, everyone's
   health, and a short story feed.
-- **Anyone can join or leave at any moment. There's no cap and no turn order.**
+- **Anyone can join or leave at any moment. There's no cap.**
 - **Rooms are scenes with several problems at once.** Example: a Nutcracker
   Sentry, a locked toy chest and a ticking jack-in-the-box. Each player picks
   what to work on with buttons: fight a monster, pick the lock, disarm, heal
   someone, scout ahead.
-- **The room ticks every 5 minutes**, but only if someone acted since the last
-  tick, so an empty room is frozen. On a tick, monsters attack the players who
-  acted during it, and timed problems advance (the jack-in-the-box gets closer
-  to popping). **Lurking is safe; acting makes you a target.**
+- **Play is in rounds, with a timeout.** Each adventurer gets one action per
+  round. The round ends as soon as everyone active has acted, or 90 seconds
+  after its first action, whichever comes first. Then the monsters strike the
+  players who acted, and timed problems advance (the jack-in-the-box gets
+  closer to popping). A solo player never waits: their round resolves at once.
+  Nobody acting means nothing happens, so an empty room is frozen.
+  **Lurking is safe; acting makes you a target.**
+- **"Active"** means you acted this round or last. Someone who wanders off stops
+  holding up the round after one timeout, and is back the moment they click.
 - **Clearing a room:** when every problem is solved or skipped, the bot opens the
   next room. Each floor has 3–5 rooms, then the stairs.
 - **The expedition ends** when everyone is down, the floor's boss falls, or the
-  floor sits empty for 24 hours. A new one starts at floor 1, or at the deepest
-  floor the server has cleared (open question).
+  floor sits empty for 24 hours. **The next one always starts at floor 1.**
+- **Clearing a room** gives everyone inside a breather (+25% of max HP).
 
 ### Solo runs (later)
 
@@ -57,7 +62,7 @@ to grind gear between busy group nights, and they cost Warmth.
 
 ## Scaling with no cap
 
-Difficulty scales on **active players** (anyone who acted in the last two ticks),
+Difficulty scales on **active players** (anyone who acted this round or last),
 not on who has joined.
 
 - **Monster HP** × `active ^ 0.6`. With 2 players that's ×1.5, with 5 it's ×2.6,
@@ -66,10 +71,10 @@ not on who has joined.
   fire spreading through the wrapping paper).
 - **Monster damage** is split across the players it targets, so crowds soak it
   up and a lone adventurer feels the danger.
-- **Level sync:** in the shared expedition, players above the floor's
-  recommended level fight at about halfway between their real level and the
-  floor's. Veterans stay strong, but the floor doesn't become trivial for the
-  newcomers next to them.
+- **Veterans keep full power but earn less.** Each floor has a level (floor 1:
+  1, floor 2: 3, floor 3: 5). Players more than 2 levels above it earn 20% less
+  XP and loot chance per extra level, down to 25%. Carrying newcomers is
+  welcome; farming floor 1 at level 10 isn't worth it.
 - **Personal loot:** everyone who contributed to a room gets their own loot roll.
   There's nothing to squabble over.
 
@@ -113,6 +118,19 @@ Weapons come in families, and each family gives its own actions:
 
 Groups sort themselves into roles through what they carry. Anyone can attempt
 anything; the right gear makes you much better at it.
+
+### Group gear (auras)
+
+A few items help **everyone in the expedition** while their owner is inside.
+The strongest of each bonus applies; two banners don't stack.
+
+| Item | Slot | Party bonus |
+|---|---|---|
+| Caroler's Lantern | off-hand | +2 Wits |
+| Yule-Log Cloak | armor | +1 armor |
+| Star Topper | trinket | +1 damage |
+| Festive Banner | trinket | +4% crit |
+| Sleigh-Bell Collar | trinket | +10% XP |
 
 ### Rarity and bonuses (rolled when an item drops)
 
@@ -182,11 +200,13 @@ The dungeon is cold, and going in wears you out.
 
 ## How it lives in Discord
 
-- **A lobby message** in #the-dungeon with **⚔️ Enter the Dungeon** and **🏠 Town**
-  buttons.
-- **Buttons, not typed commands.** Actions are buttons on the expedition message.
-  The bot uses **persistent views** (like `/bga_lfg`), so the buttons survive
-  restarts.
+- **The expedition message is the lobby.** Each room is a new message in the
+  dungeon channel (set with the `DUNGEON_CHANNEL_ID` variable); the previous
+  room's message keeps its story but loses its buttons. Picking any action
+  joins you; the first time, you pick a starting weapon.
+- **Buttons, not typed commands.** Actions are buttons on the expedition message,
+  plus 🎒 Character, 🏠 Back to town and ▶️ Onward. Buttons are routed by
+  their IDs, so they survive restarts. `/dungeon` opens your character anywhere.
 - **Private results:** each player's action results, inventory, loot and town
   menus are ephemeral (only that player sees them).
 - **Batched edits:** with many players clicking, the shared message is re-rendered
@@ -202,21 +222,20 @@ src/dungeon/
               so whole expeditions can be tested offline.
   content/    YAML: monsters, items, bonuses, rooms, events, zones
   art/        pre-rendered WebP images + prompts.json (the locked style)
-  cog.py      the Discord layer: lobby, buttons, embeds, the tick loop
+  cog.py      the Discord layer: buttons, character panels, the round loop
+  render.py   embeds for the expedition and characters
   db.py       SQLite tables in the bot's existing database
 tools/render_art.py   renders missing art with OpenAI (run locally)
 ```
 
-**Database tables (draft):**
+**Database tables (Phase 1):**
 
-- `dungeon_players`: level, XP, stats, coins, Warmth and when it was last
-  updated, ghost state
-- `dungeon_items`: every item instance (owner, base, rarity, bonuses, where it is:
-  equipped, stash or carried)
-- `dungeon_expedition`: the current expedition, floor, room state as JSON, and
-  the tick clock
-- `dungeon_graves`: floor, player, message, lootable items
-- `dungeon_feed`: recent story events
+- `dungeon_players`: one JSON document per player: level, XP, stats, coins,
+  Warmth, and every item they own with where it is (equipped, bag or stash)
+- `dungeon_state`: key/value JSON: the current expedition (room, problems,
+  round clock, story feed) and the expedition message's ID
+
+Later phases add `dungeon_graves` (floor, player, message, lootable items).
 
 **Randomness** is seeded per expedition and room, so bugs can be reproduced.
 
@@ -257,13 +276,11 @@ tools/render_art.py   renders missing art with OpenAI (run locally)
 
 ## Open questions
 
-1. When an expedition ends, does the next one restart at floor 1 or at the
-   deepest floor the server has cleared?
-2. Is a 5-minute tick right? It may need to be faster when lots of people are
-   active and slower when it's quiet.
-3. Should item bonuses ever affect other players (auras, for example)? That's
-   great for a crowd but harder to balance.
-4. Is level sync in the shared expedition fair enough, or should veterans keep
-   their full power?
-5. What happens to Season 1 gear when Season 2 starts? Keep it, retire it to a
+Decided (Dec 12): expeditions restart at floor 1; play is turn-based with a
+timeout; a few aura items help the whole group; veterans keep full power but
+earn less.
+
+1. What happens to Season 1 gear when Season 2 starts? Keep it, retire it to a
    trophy case, or something else?
+2. Is a 90-second round timeout right once real people play? It's one constant
+   (`ROUND_TIMEOUT`).

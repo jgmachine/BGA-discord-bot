@@ -1,0 +1,159 @@
+# Monsters. Stats are for floor 1; deeper floors scale them up.
+# damage is per tick, before scaling for crowds and armor.
+
+wind-up-soldier:
+  name: Wind-up Soldier
+  emoji: "💂"
+  floors: [1, 2, 3]
+  weight: 10
+  hp: 12
+  damage: [2, 4]
+  armor: 0
+  xp: 10
+  verb: jabs with a tin bayonet
+  art: monsters/wind-up-soldier
+  flavor: Its key turns by itself. It has been marching for a very long time.
+
+gingerbread-grunt:
+  name: Gingerbread Grunt
+  emoji: "🍪"
+  floors: [1, 2, 3]
+  weight: 9
+  hp: 16
+  damage: [2, 5]
+  armor: 0
+  xp: 12
+  verb: headbutts with a gumdrop forehead
+  art: monsters/gingerbread-grunt
+  flavor: Run, run, as fast as you can. He's not the one running.
+
+clockwork-mice:
+  name: Clockwork Mice
+  emoji: "🐭"
+  floors: [1, 2, 3]
+  weight: 7
+  hp: 10
+  damage: [3, 5]
+  armor: 0
+  xp: 10
+  verb: swarm and nibble
+  art: monsters/clockwork-mice
+  flavor: A dozen tin mice ticking in perfect unison. Not a creature was stirring, until now.
+
+feral-teddy:
+  name: Feral Teddy
+  emoji: "🧸"
+  floors: [1, 2, 3]
+  weight: 7
+  hp: 20
+  damage: [3, 5]
+  armor: 1
+  xp: 14
+  verb: hugs too hard
+  art: monsters/feral-teddy
+  flavor: One button eye, a torn smile, and stuffing that might not be stuffing.
+
+paint-imp:
+  name: Paint-Shop Imp
+  emoji: "🎨"
+  floors: [1, 2, 3]
+  weight: 6
+  hp: 14
+  damage: [3, 6]
+  armor: 0
+  xp: 14
+  verb: flings scalding candy-apple paint
+  art: monsters/paint-imp
+  flavor: An elf who stayed too long in the paint shop. It's mostly red now.
+
+tinsel-serpent:
+  name: Tinsel Serpent
+  emoji: "🐍"
+  floors: [2, 3]
+  weight: 6
+  hp: 18
+  damage: [3, 6]
+  armor: 1
+  xp: 16
+  verb: coils and squeezes
+  art: monsters/tinsel-serpent
+  flavor: Twenty feet of shimmering garland that rustles when it hunts.
+
+rogue-rocking-horse:
+  name: Rogue Rocking Horse
+  emoji: "🐴"
+  floors: [2, 3]
+  weight: 5
+  hp: 24
+  damage: [4, 7]
+  armor: 2
+  xp: 18
+  verb: rocks forward and tramples
+  art: monsters/rogue-rocking-horse
+  flavor: Creak. Creak. CREAK. It never stops rocking, even when it's charging.
+
+runaway-toy-train:
+  name: Runaway Toy Train
+  emoji: "🚂"
+  floors: [2, 3]
+  weight: 4
+  hp: 26
+  damage: [5, 8]
+  armor: 3
+  xp: 22
+  verb: barrels through at full steam
+  art: monsters/runaway-toy-train
+  flavor: The tracks ended long ago. The train did not notice.
+
+marionette-elf:
+  name: Marionette Elf
+  emoji: "🧝"
+  floors: [2, 3]
+  weight: 4
+  hp: 22
+  damage: [4, 7]
+  armor: 1
+  xp: 20
+  verb: lurches on its strings and slashes
+  art: monsters/marionette-elf
+  flavor: An elf puppet dancing on strings that rise into the dark. Who is holding them?
+
+ginger-snapper:
+  name: The Ginger Snapper
+  emoji: "🥨"
+  floors: [2, 3]
+  weight: 2
+  hp: 36
+  damage: [5, 8]
+  armor: 2
+  xp: 34
+  verb: snaps with a jaw of broken candy
+  art: monsters/ginger-snapper
+  flavor: Leader of the Gingerbread Gang. Twice as big, three times as stale, and wearing a crown of icing.
+
+porcelain-doll:
+  name: Porcelain Doll
+  emoji: "🎎"
+  floors: [3]
+  weight: 4
+  hp: 20
+  damage: [5, 9]
+  armor: 2
+  xp: 24
+  verb: tilts its head and cuts with a cracked hand
+  art: monsters/porcelain-doll
+  flavor: It only moves when nobody is looking. Somebody is always looking away.
+
+nutcracker-sentry:
+  name: The Nutcracker Sentry
+  emoji: "🥜"
+  floors: [3]
+  weight: 0
+  boss: true
+  hp: 90
+  damage: [6, 10]
+  armor: 3
+  xp: 120
+  verb: brings its great jaw down
+  art: monsters/nutcracker-sentry
+  flavor: Guardian of the way down. Pompous, splintered, and absolutely sure you shall not pass.
