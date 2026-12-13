@@ -1,8 +1,10 @@
 """Update announcements the bot posts in its channel after a deploy.
 
 To announce a change, add an entry at the END of ANNOUNCEMENTS with a new unique
-id and today's date. Write it for server members, not developers: what they can
-now do, in plain words.
+id, today's date, and the channel it belongs in: "bga" (the BGA notifications
+channel) for BGA features, "counting" for the counting game. Write it for server
+members, not developers: what they can now do, in plain words. Skip the entry
+when the feature already announces itself where members will see it.
 
 Each entry is published once:
 - only the production bot posts (Railway's RAILWAY_ENVIRONMENT_NAME), unless
@@ -24,6 +26,7 @@ ANNOUNCEMENTS = [
     {
         "id": "2026-12-13-bga-upgrades",
         "date": "2026-12-13",
+        "channel": "bga",
         "title": "BGA tracking is back, plus new features",
         "lines": [
             "**`/bga_track` works again.** BGA started requiring a login, so the bot "
@@ -45,6 +48,7 @@ ANNOUNCEMENTS = [
     {
         "id": "2026-12-13-12-days-of-counting",
         "date": "2026-12-13",
+        "channel": "counting",
         "title": "🔔 Something is stirring…",
         "lines": [
             "Strange things are happening in <#968369030194929706>. Twelve days. "
@@ -70,18 +74,22 @@ def should_announce():
     return os.getenv("RAILWAY_ENVIRONMENT_NAME") == "production"
 
 
-async def announce_updates(bot, database, channel_id, today=None):
-    """Post every announcement not yet published (production only)."""
+async def announce_updates(bot, database, channels, today=None):
+    """Post every announcement not yet published (production only).
+
+    channels maps an entry's "channel" key ("bga", "counting") to a channel ID.
+    """
     if not should_announce():
         logging.info("📣 Not the production bot; skipping update announcements")
-        return
-    channel = bot.get_channel(channel_id)
-    if channel is None:
-        logging.error(f"📣 Channel {channel_id} not found; announcements wait for next start")
         return
     today = today or date.today()
     for entry in ANNOUNCEMENTS:
         if database.is_announced(entry["id"]):
+            continue
+        channel = bot.get_channel(channels.get(entry["channel"], 0))
+        if channel is None:
+            logging.error(f"📣 No {entry['channel']} channel for {entry['id']}; "
+                          "it waits for the next start")
             continue
         # Record before sending: a failed or interrupted send loses the post
         # rather than ever posting it twice.
@@ -91,6 +99,6 @@ async def announce_updates(bot, database, channel_id, today=None):
             continue
         try:
             await channel.send(embed=announcement_embed(entry))
-            logging.info(f"📣 Posted announcement {entry['id']}")
+            logging.info(f"📣 Posted announcement {entry['id']} in {entry['channel']}")
         except discord.HTTPException as e:
             logging.error(f"📣 Failed to post announcement {entry['id']} (not retried): {e}")

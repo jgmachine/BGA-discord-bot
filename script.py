@@ -102,7 +102,10 @@ class BGABot:
             # Last, and on its own: a problem here must not stop anything above.
             try:
                 await announcements.announce_updates(
-                    self.bot, self.database, self.config.notify_channel_id
+                    self.bot, self.database, {
+                        "bga": self.config.notify_channel_id,
+                        "counting": self.config.counting_channel_id,
+                    }
                 )
             except Exception:
                 logging.exception("❌ Failed to post update announcements")
