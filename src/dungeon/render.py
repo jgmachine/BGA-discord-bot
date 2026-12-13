@@ -22,100 +22,189 @@ def bar(value, cap, width=8):
     return "█" * filled + "░" * (width - filled)
 
 
-def problem_line(d, p):
-    if p.kind == "monster":
-        need = d.need(p)
-        if p.resolved:
-            return f"~~{p.emoji} {p.name}~~ 💥"
-        stun = " 😵" if p.stunned else ""
-        tag = " **BOSS**" if p.boss else ""
-        return f"{p.emoji} **{p.name}**{tag} `{bar(need - p.done, need)}` {max(0, need - p.done)}/{need}{stun}"
+# --- the shared room message (Discord's Components V2 layout) -------------------
+
+MAX_PROBLEM_ROWS = 7     # rows with their own button; extras go in a dropdown (Discord allows 40 components)
+MAX_PARTY_LINES = 12
+FEED_LINES = 5
+ACTION_LABELS = {"lock": ("pick", "🔓", "Pick lock"), "trap": ("disarm", "✂️", "Disarm"),
+                 "hazard": ("wrangle", "🤲", "Wrangle")}
+
+
+def problem_text(d, p):
     need = d.need(p)
-    if p.kind == "lock":
+    if p.kind == "monster":
         if p.resolved:
-            return f"{p.emoji} ~~{p.name}~~ opened!"
-        return f"{p.emoji} **{p.name}** (optional, better loot) `{bar(p.done, need)}`"
-    if p.kind == "trap":
-        if p.resolved:
-            return f"{p.emoji} ~~{p.name}~~ disarmed"
-        return f"{p.emoji} **{p.name}**: catches someone every round until disarmed `{bar(p.done, need)}`"
+            return f"~~{p.emoji} {p.name}~~ 💥 defeated"
+        left = max(0, need - p.done)
+        tag = " · **BOSS**" if p.boss else ""
+        stun = " · 😵 stunned" if p.stunned else ""
+        return f"{p.emoji} **{p.name}**{tag}{stun}\n`{bar(left, need, 10)}` {left}/{need}"
     if p.resolved:
-        return f"{p.emoji} ~~{p.name}~~ {'went off!' if p.failed else 'wrangled'}"
-    return (f"{p.emoji} **{p.name}**: goes off in **{p.timer}** round{'s' if p.timer != 1 else ''}! "
-            f"`{bar(p.done, need)}`")
+        outcome = {"lock": "opened", "trap": "disarmed"}.get(p.kind, "went off!" if p.failed else "wrangled")
+        return f"~~{p.emoji} {p.name}~~ {outcome}"
+    note = {"lock": "optional, better loot",
+            "trap": "hits someone every round"}.get(p.kind) or \
+        f"goes off in **{p.timer}** round{'s' if p.timer != 1 else ''}!"
+    return f"{p.emoji} **{p.name}** · {note}\n`{bar(p.done, need, 10)}` {p.done}/{need}"
 
 
-def expedition_embed(d, now):
-    """(embed, files) for the shared expedition message."""
+def problem_action(p):
+    """(action id, emoji, label) for an open problem's button."""
+    if p.kind == "monster":
+        return f"attack:{p.pid}", "⚔️", "Attack"
+    verb, emoji, label = ACTION_LABELS[p.kind]
+    return f"{verb}:{p.pid}", emoji, label
+
+
+def gallery_art(d):
+    """[(attachment name, art name)]: the room, plus up to two of its monsters.
+    Fixed for the whole room, so edits never need to re-upload pictures."""
+    exp = d.exp
+    out = [("room", d.room_def().art)]
+    seen = set()
+    foes = sorted((p for p in exp.room.problems if p.kind == "monster"),
+                  key=lambda p: (not p.boss, -p.size, p.pid))
+    for p in foes:
+        if p.ref in seen or len(out) == 3:
+            continue
+        seen.add(p.ref)
+        out.append((f"foe{len(out)}", d.content.monsters[p.ref].art))
+    return [(key, art) for key, art in out if art_path(art)]
+
+
+def room_files(d):
+    return [discord.File(art_path(art), filename=f"{key}.webp") for key, art in gallery_art(d)]
+
+
+def _button(action, emoji, label, style, disabled=False):
+    return discord.ui.Button(label=label, emoji=emoji, style=style, custom_id=action, disabled=disabled)
+
+
+def room_layout(d, now, attached=None):
+    """The LayoutView for the current room (or the ended expedition). `attached` is the set
+    of picture names the message already carries, when editing it: only those can be shown."""
     exp = d.exp
     content = d.content
-    files = {}
-
-    def attach(name, key):
-        path = art_path(name)
-        if path:
-            files[key] = discord.File(path, filename=f"{key}.webp")
-            return f"attachment://{key}.webp"
-        return None
-
     room = d.room_def()
     zone = content.floors[exp.room.floor].zone
+    view = discord.ui.LayoutView(timeout=None)
+    color = ZONE_COLORS.get(zone, 0x2B6CB0)
     if not exp.active:
-        boss = next((p for p in exp.room.problems if p.boss), None)
-        art = content.monsters[boss.ref].art if (boss and exp.status == "victory") else content.zones[zone]["art"]
-        embed = discord.Embed(title=STATUS_TITLES[exp.status].format(n=exp.number),
-                              description="\n".join(exp.feed[-5:]) + "\n\nPress **🕯️ New expedition** to try again.",
-                              color=0xD4AF37 if exp.status == "victory" else 0x444444)
-        url = attach(art, "room")
-        if url:
-            embed.set_image(url=url)
-        return embed, list(files.values())
+        color = 0xD4AF37 if exp.status == "victory" else 0x444444
+    box = discord.ui.Container(accent_colour=color)
 
     total = d.total_rooms(exp.room.floor)
-    title = f"Floor {exp.room.floor} · {room.name}"
-    title += " · ⚔️ BOSS" if exp.room.boss else f" · room {exp.room.number}/{total}"
-    lines = [f"*{room.flavor}*", ""]
-    lines += [problem_line(d, p) for p in exp.room.problems]
-    lines.append("")
+    where = "⚔️ Boss room" if exp.room.boss else f"Room {exp.room.number} of {total}"
+    if exp.active:
+        header = (f"## Floor {exp.room.floor} · {room.name}\n*{room.flavor}*\n"
+                  f"-# {where} · Expedition #{exp.number} · each room costs 🔥1 Warmth")
+    else:
+        header = (f"## {STATUS_TITLES[exp.status].format(n=exp.number)}\n"
+                  f"-# Floor {exp.room.floor} · {room.name}")
+    box.add_item(discord.ui.TextDisplay(header))
+    art = [(key, a) for key, a in gallery_art(d) if attached is None or key in attached]
+    if art:
+        box.add_item(discord.ui.MediaGallery(*[discord.MediaGalleryItem(f"attachment://{key}.webp")
+                                               for key, _ in (art if exp.active else art[:1])]))
+
+    if not exp.active:
+        box.add_item(discord.ui.TextDisplay("\n".join(exp.feed[-FEED_LINES:]) or "…"))
+        box.add_item(discord.ui.Separator())
+        box.add_item(discord.ui.TextDisplay("Press **🕯️ New expedition** to try again."))
+        box.add_item(discord.ui.ActionRow(
+            _button("dgn:new", "🕯️", "New expedition", discord.ButtonStyle.success),
+            _button("dgn:me", "🎒", "Character", discord.ButtonStyle.secondary)))
+        view.add_item(box)
+        return view
+
+    box.add_item(discord.ui.Separator())
+    open_rows, done = [], []
+    for p in exp.room.problems:
+        (done if p.resolved else open_rows).append(p)
+    shown, extra = open_rows[:MAX_PROBLEM_ROWS], open_rows[MAX_PROBLEM_ROWS:]
+    for p in shown:
+        action, emoji, label = problem_action(p)
+        style = discord.ButtonStyle.danger if p.kind == "monster" else discord.ButtonStyle.primary
+        box.add_item(discord.ui.Section(discord.ui.TextDisplay(problem_text(d, p)),
+                                        accessory=_button(f"dgn:a:{action}", emoji, label, style)))
+    if extra:
+        box.add_item(discord.ui.TextDisplay("\n".join(problem_text(d, p) for p in extra)))
+        select = discord.ui.Select(custom_id="dgn:s", placeholder=f"{len(extra)} more to deal with…", options=[
+            discord.SelectOption(label=f"{problem_action(p)[2]}: {p.name}"[:100], emoji=problem_action(p)[1],
+                                 value=problem_action(p)[0]) for p in extra[:25]])
+        box.add_item(discord.ui.ActionRow(select))
+    if done:
+        box.add_item(discord.ui.TextDisplay("\n".join(problem_text(d, p) for p in done)))
+
+    box.add_item(discord.ui.Separator())
     members = d.members()
     waiting = set(d.waiting_on())
     if members:
-        lines.append(f"**In the dungeon ({len(members)})**")
-        for p in members[:15]:
+        lines = [f"**In the dungeon ({len(members)})**"]
+        for p in members[:MAX_PARTY_LINES]:
             s = d.stats(p)
             marks = (" 🛡️" if p.user_id in exp.guards else "") + (" ⏳" if p.user_id in waiting else "")
-            lines.append(f"❤️ **{p.name}** · Lv{p.level} · `{bar(p.hp, s['max_hp'], 6)}` "
-                         f"{max(0, p.hp)}/{s['max_hp']} · 🔥{p.warmth}{marks}")
-        if len(members) > 15:
-            lines.append(f"…and {len(members) - 15} more")
+            lines.append(f"❤️ **{p.name}** · Lv{p.level} · {max(0, p.hp)}/{s['max_hp']} HP · 🔥{p.warmth}{marks}")
+        if len(members) > MAX_PARTY_LINES:
+            lines.append(f"-# …and {len(members) - MAX_PARTY_LINES} more")
     else:
-        lines.append("**Nobody's inside.** Pick an action to join the expedition.")
+        lines = ["**Nobody's inside.** Pick an action to join the expedition."]
     lines.append("")
     if exp.room.cleared:
         lines.append("✅ **Room cleared!** Press **▶️ Onward** to go deeper, or head back to bank your loot.")
     elif exp.acted_since_tick:
         names = ", ".join(f"**{p.name}**" for p in members if p.user_id in waiting)
-        ends = int(d.round_ends_at())
-        lines.append(f"⏳ Round {exp.tick + 1}: waiting on {names or 'nobody'} · monsters strike <t:{ends}:R>")
+        lines.append(f"⏳ **Round {exp.tick + 1}** · waiting on {names or 'nobody'} · "
+                     f"monsters strike <t:{int(d.round_ends_at())}:R>")
     else:
-        lines.append(f"⏳ Round {exp.tick + 1}: the monsters wait for your move.")
-    lines += ["", "**What's happening**"] + exp.feed[-6:]
-    description = "\n".join(lines)
-    if len(description) > 4000:
-        description = description[:3990] + "…"
-    embed = discord.Embed(title=title, description=description,
-                          color=ZONE_COLORS.get(zone, 0x2B6CB0))
-    url = attach(room.art, "room")
-    if url:
-        embed.set_image(url=url)
-    foes = [p for p in exp.room.problems if p.kind == "monster"]
-    if foes:
-        top = max(foes, key=lambda p: (p.boss, p.size))
-        url = attach(content.monsters[top.ref].art, "foe")
-        if url:
-            embed.set_thumbnail(url=url)
-    embed.set_footer(text=f"Expedition #{exp.number} · one action per round · each room costs 🔥1 Warmth")
-    return embed, list(files.values())
+        lines.append(f"⏳ **Round {exp.tick + 1}** · the monsters wait for your move.")
+    box.add_item(discord.ui.TextDisplay("\n".join(lines)))
+
+    box.add_item(discord.ui.Separator())
+    box.add_item(discord.ui.TextDisplay("-# What's happening\n" + "\n".join(exp.feed[-FEED_LINES:])))
+
+    party = {a: (e, label) for a, e, label in d.room_actions() if a in ("guard", "heal")}
+    row = discord.ui.ActionRow()
+    if "guard" in party:
+        row.add_item(_button("dgn:a:guard", "🛡️", "Guard", discord.ButtonStyle.secondary))
+    if "heal" in party:
+        row.add_item(_button("dgn:a:heal", "🩹", "Patch up", discord.ButtonStyle.secondary))
+    row.add_item(_button("dgn:me", "🎒", "Character", discord.ButtonStyle.secondary))
+    row.add_item(_button("dgn:leave", "🏠", "Back to town", discord.ButtonStyle.secondary))
+    row.add_item(_button("dgn:onward", "▶️", "Onward",
+                         discord.ButtonStyle.success if exp.room.cleared else discord.ButtonStyle.secondary,
+                         disabled=not exp.room.cleared))
+    box.add_item(row)
+    view.add_item(box)
+    return view
+
+
+def room_summary(d):
+    """One line for a room's message once the party has moved on."""
+    exp = d.exp
+    room = d.room_def()
+    names = [p.name for p in (d.player(int(uid)) for uid in exp.room.participants) if p]
+    if not exp.active:
+        outcome = STATUS_TITLES[exp.status].format(n=exp.number)
+    elif exp.room.cleared:
+        outcome = "✅ cleared"
+    else:
+        outcome = "🚪 left behind"
+    who = ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
+    return (f"**Floor {exp.room.floor} · {room.name}** · {outcome}\n"
+            f"-# Expedition #{exp.number}" + (f" · {who}" if who else ""))
+
+
+def summary_layout(text, has_art):
+    view = discord.ui.LayoutView(timeout=None)
+    if has_art:
+        body = discord.ui.Section(discord.ui.TextDisplay(text),
+                                  accessory=discord.ui.Thumbnail("attachment://room.webp"))
+    else:
+        body = discord.ui.TextDisplay(text)
+    view.add_item(discord.ui.Container(body, accent_colour=0x3A3A3A))
+    return view
 
 
 def character_embed(d, player, now, note=None):
