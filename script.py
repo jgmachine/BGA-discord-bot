@@ -4,7 +4,7 @@ from src.config import Config
 import discord
 from discord.ext import commands
 from src.database import Database
-from src import taskService
+from src import taskService, webscraper
 from src.services import service_manager  # Add this import
 import asyncio
 from pathlib import Path
@@ -83,7 +83,10 @@ class BGABot:
             try:
                 # Initialize services first
                 await service_manager.init()
-                
+                # Log in to BGA up front so the first /bga_track or poll doesn't
+                # have to; webscraper logs in again if the session expires.
+                await webscraper.login_to_bga()
+
                 logging.info(f"✅ Logged in as {self.bot.user}")
                 await self._load_extensions()
                 taskService.processGames.start(self.bot)

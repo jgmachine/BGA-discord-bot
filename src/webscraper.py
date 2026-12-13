@@ -13,7 +13,9 @@ from . import utils
 from .services import service_manager
 
 # Constants for request handling
-TIMEOUT = aiohttp.ClientTimeout(total=10)  # 10 second timeout
+# 10 seconds per request; give up connecting after 5 so an unreachable host
+# fails fast instead of eating the whole budget.
+TIMEOUT = aiohttp.ClientTimeout(total=10, sock_connect=5)
 MAX_RETRIES = 3
 RETRY_DELAY = 1  # seconds between retries
 
@@ -27,6 +29,10 @@ BGA_TABLEINFOS_URL = f"{BGA_BASE}/table/table/tableinfos.html"
 LOGIN_RETRY_COOLDOWN = 15 * 60  # seconds
 
 _REQUEST_TOKEN_RE = re.compile(r"requestToken:\s*'([0-9A-Za-z]+)'")
+# Game pages must be fetched from boardgamearena.com itself. Logged in, BGA
+# redirects en.boardgamearena.com/<server>/<game> to <server>.boardgamearena.com,
+# which doesn't answer (seen Dec 2026).
+_BGA_SUBDOMAIN_RE = re.compile(r"^https?://[\w-]+\.boardgamearena\.com", re.IGNORECASE)
 _GAME_URL_RE = re.compile(r"boardgamearena\.com/\d+/[\w-]+\?(?:[^#]*&)?table=\d+")
 
 _login_lock = asyncio.Lock()
@@ -56,8 +62,9 @@ async def _get(url, headers=None):
                 return await response.text(), response.url
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             if attempt == MAX_RETRIES - 1:  # Last attempt
-                logging.error(f"Failed to fetch {url} after {MAX_RETRIES} attempts: {e}")
-                raise RuntimeError(f"Could not reach {url}: {e}") from e
+                reason = f"{type(e).__name__}: {e}"
+                logging.error(f"Failed to fetch {url} after {MAX_RETRIES} attempts: {reason}")
+                raise RuntimeError(f"Could not reach {url}: {reason}") from e
             await asyncio.sleep(RETRY_DELAY)  # Wait before retrying
 
 
@@ -82,6 +89,10 @@ async def login_to_bga():
             )
             return False
 
+        # Drop old BGA cookies first. A leftover anonymous session cookie on
+        # boardgamearena.com makes BGA ignore the new login there and bounce
+        # game pages to en.boardgamearena.com and on to an unreachable server.
+        _session().cookie_jar.clear(lambda c: "boardgamearena.com" in (c["domain"] or ""))
         try:
             page, _ = await _get(BGA_LOGIN_PAGE)
             match = _REQUEST_TOKEN_RE.search(page)
@@ -140,7 +151,7 @@ async def resolveGameUrl(url):
     through BGA's tableinfos call, which gives the game's server and name.
     """
     if _GAME_URL_RE.search(url):
-        return url
+        return _BGA_SUBDOMAIN_RE.sub("https://boardgamearena.com", url.strip())
     table_id = utils.extractGameId(url)
     if not table_id:
         raise ValueError(f"No table id in {url}")
