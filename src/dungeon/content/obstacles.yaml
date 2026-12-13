@@ -1,0 +1,40 @@
+# Non-monster problems in a room.
+#   lock:   optional; solving it opens a chest with better loot.
+#   trap:   catches a random active adventurer every tick until disarmed.
+#   hazard: counts down; if not wrangled in time it goes off and hurts everyone active.
+
+locked-toy-chest:
+  kind: lock
+  name: Locked Toy Chest
+  emoji: "🧰"
+  floors: [1, 2, 3]
+  weight: 10
+  progress: 12
+  xp: 8
+  art: obstacles/locked-toy-chest
+  flavor: Painted soldiers on the lid. The padlock is shaped like a candy cane.
+
+jingle-tripwire:
+  kind: trap
+  name: Jingle-Bell Tripwire
+  emoji: "🔔"
+  floors: [1, 2, 3]
+  weight: 10
+  progress: 10
+  damage: [3, 6]
+  xp: 8
+  art: obstacles/jingle-tripwire
+  flavor: A web of silver bells strung ankle-high. Every jingle drops something sharp from above.
+
+jack-in-the-box:
+  kind: hazard
+  name: Jack-in-the-Box
+  emoji: "🎁"
+  floors: [1, 2, 3]
+  weight: 10
+  progress: 14
+  timer: 4
+  damage: [4, 8]
+  xp: 12
+  art: obstacles/jack-in-the-box
+  flavor: The crank turns by itself. Pop goes the... something.

@@ -1,0 +1,26 @@
+# Random bonuses on dropped items. Uncommon items get one, rare items get a prefix
+# and a suffix, legendary items get both, boosted. slots lists where each can roll.
+# Flat bonuses (might agility wits vitality damage armor hp heal) grow on deeper floors.
+
+prefixes:
+  sharp: {name: Sharp, slots: [weapon], mods: {damage: 1}}
+  heavy: {name: Heavy, slots: [weapon], mods: {damage: 2, agility: -1}}
+  sturdy: {name: Sturdy, slots: [armor, offhand], mods: {armor: 1}}
+  nimble: {name: Nimble, slots: [weapon, offhand, armor, trinket], mods: {agility: 2}}
+  mighty: {name: Mighty, slots: [weapon, offhand, armor, trinket], mods: {might: 2}}
+  clever: {name: Clever, slots: [weapon, offhand, armor, trinket], mods: {wits: 2}}
+  hearty: {name: Hearty, slots: [armor, trinket, offhand], mods: {hp: 6}}
+  frostbitten: {name: Frostbitten, slots: [weapon], mods: {stun: 8}}
+  gilded: {name: Gilded, slots: [weapon, offhand, armor, trinket], mods: {coins: 15}}
+  festive: {name: Festive, slots: [weapon, offhand, armor, trinket], mods: {xp: 10}}
+  cursed: {name: Cursed, slots: [weapon, trinket], mods: {damage: 3, hp: -8}}
+
+suffixes:
+  of-haste: {name: of Haste, slots: [weapon, trinket], mods: {crit: 5}}
+  of-the-goose: {name: of the Goose, slots: [weapon], mods: {stun: 12}}
+  of-warmth: {name: of Warmth, slots: [armor, trinket, offhand], mods: {warmth: 2}}
+  of-plenty: {name: of Plenty, slots: [weapon, offhand, armor, trinket], mods: {loot: 10}}
+  of-the-hearth: {name: of the Hearth, slots: [offhand, trinket, armor], mods: {heal: 3}}
+  of-protection: {name: of Protection, slots: [armor, offhand], mods: {dodge: 4}}
+  of-vigor: {name: of Vigor, slots: [weapon, offhand, armor, trinket], mods: {vitality: 2}}
+  of-the-elves: {name: of the Elves, slots: [weapon, offhand, armor, trinket], mods: {wits: 1, agility: 1}}

@@ -1,0 +1,340 @@
+"""Discord layer for The Workshop Below: the shared expedition message, buttons,
+character panels and the round loop. The game rules live in engine/."""
+import asyncio
+import logging
+import time
+
+import discord
+from discord import app_commands
+from discord.ext import commands, tasks
+
+from src import announcements
+from src.config import Config
+
+from . import render
+from .db import DungeonDatabase, SqliteStore
+from .engine import characters as ch
+from .engine.content import load_content, validate
+from .engine.expedition import Dungeon
+
+logger = logging.getLogger("dungeon")
+NO_PINGS = discord.AllowedMentions.none()
+STAT_BUTTONS = (("might", "💪"), ("agility", "🏃"), ("wits", "🧠"), ("vitality", "❤️"))
+
+
+def expedition_view(d):
+    """Buttons for the shared message. They're routed by custom_id in on_interaction."""
+    view = discord.ui.View(timeout=None)
+    exp = d.exp
+    if not exp.active:
+        view.add_item(discord.ui.Button(label="New expedition", emoji="🕯️",
+                                        style=discord.ButtonStyle.success, custom_id="dgn:new"))
+        view.add_item(discord.ui.Button(label="Character", emoji="🎒", custom_id="dgn:me"))
+        return view
+    for i, (action, emoji, label) in enumerate(d.room_actions()[:20]):
+        style = discord.ButtonStyle.danger if action.startswith("attack") else discord.ButtonStyle.primary
+        view.add_item(discord.ui.Button(label=label[:80], emoji=emoji, style=style,
+                                        custom_id=f"dgn:a:{action}", row=i // 5))
+    view.add_item(discord.ui.Button(label="Character", emoji="🎒", custom_id="dgn:me", row=4))
+    view.add_item(discord.ui.Button(label="Back to town", emoji="🏠", custom_id="dgn:leave", row=4))
+    view.add_item(discord.ui.Button(label="Onward", emoji="▶️", custom_id="dgn:onward", row=4,
+                                    disabled=not exp.room.cleared,
+                                    style=discord.ButtonStyle.success if exp.room.cleared
+                                    else discord.ButtonStyle.secondary))
+    return view
+
+
+class DungeonCog(commands.Cog):
+    def __init__(self, bot, config):
+        self.bot = bot
+        self.channel_id = config.dungeon_channel_id
+        self.db = DungeonDatabase(config.database_path)
+        self.db.create_tables()
+        self.content = load_content()
+        problems = validate(self.content)
+        if problems:
+            logger.error(f"Dungeon content problems: {problems}")
+        self.dungeon = Dungeon(self.content, SqliteStore(self.db))
+        self.lock = asyncio.Lock()
+        self.message = None  # the current expedition message
+
+    async def cog_load(self):
+        self.loop.start()
+
+    async def cog_unload(self):
+        self.loop.cancel()
+
+    # --- the shared message ----------------------------------------------------
+    @tasks.loop(seconds=2)
+    async def loop(self):
+        try:
+            async with self.lock:
+                if self.dungeon.exp is None:
+                    self.dungeon.start_expedition(time.time())
+                self.dungeon.tick(time.time())
+            await self.post_opening()
+            await self.sync_message()
+            await self.post_notices()
+        except Exception:
+            logger.exception("Dungeon loop failed")
+
+    @loop.before_loop
+    async def _before_loop(self):
+        await self.bot.wait_until_ready()
+
+    def channel(self):
+        return self.bot.get_channel(self.channel_id)
+
+    async def sync_message(self):
+        d = self.dungeon
+        channel = self.channel()
+        if channel is None or d.exp is None:
+            return
+        serial = str(d.exp.serial)
+        message_id = self.db.get_state("message_id")
+        same_room = message_id and self.db.get_state("message_serial") == serial
+        if same_room and not d.dirty:
+            return
+        async with self.lock:
+            embed, files = render.expedition_embed(d, time.time())
+            view = expedition_view(d)
+            d.dirty = False
+        if same_room:
+            try:
+                if self.message is None or str(self.message.id) != message_id:
+                    self.message = await channel.fetch_message(int(message_id))
+                await self.message.edit(embed=embed, view=view)
+                return
+            except discord.NotFound:
+                logger.info("Dungeon message was deleted; posting a new one")
+        elif message_id:
+            try:  # freeze the previous room's message: keep its story, drop its buttons
+                old = self.message if (self.message and str(self.message.id) == message_id) \
+                    else await channel.fetch_message(int(message_id))
+                await old.edit(view=None)
+            except discord.HTTPException:
+                pass
+        self.message = await channel.send(embed=embed, files=files, view=view, allowed_mentions=NO_PINGS)
+        self.db.set_state("message_id", str(self.message.id))
+        self.db.set_state("message_serial", serial)
+
+    async def post_opening(self):
+        """The one-time "the dungeon is open" post, ahead of the first expedition message.
+        Production only, and claimed before sending so it can never post twice."""
+        channel = self.channel()
+        if channel is None or self.db.get_state("opening_posted") or not announcements.should_announce():
+            return
+        self.db.set_state("opening_posted", str(int(time.time())))
+        embed, files = render.opening_embed(self.content)
+        try:
+            await channel.send(embed=embed, files=files, allowed_mentions=NO_PINGS)
+            logger.info("🕯️ Posted the dungeon opening announcement")
+        except discord.HTTPException:
+            logger.exception("Dungeon opening announcement failed (not retried)")
+
+    async def post_notices(self):
+        channel = self.channel()
+        while self.dungeon.notices and channel is not None:
+            await channel.send(self.dungeon.notices.pop(0), allowed_mentions=NO_PINGS)
+
+    # --- buttons on the shared message -------------------------------------
+    @commands.Cog.listener()
+    async def on_interaction(self, interaction: discord.Interaction):
+        if interaction.type != discord.InteractionType.component:
+            return
+        cid = (interaction.data or {}).get("custom_id", "")
+        if not cid.startswith("dgn:"):
+            return
+        try:
+            await self.handle(interaction, cid)
+        except Exception:
+            logger.exception(f"Dungeon interaction {cid} failed")
+            if not interaction.response.is_done():
+                await interaction.response.send_message("Something went wrong in the dungeon. Try again.",
+                                                        ephemeral=True)
+
+    async def handle(self, interaction, cid):
+        user = interaction.user
+        now = time.time()
+        d = self.dungeon
+        if cid == "dgn:me":
+            await self.open_panel(interaction)
+            return
+        async with self.lock:
+            if cid.startswith("dgn:a:"):
+                result = d.act(user.id, user.display_name, cid[len("dgn:a:"):], now)
+            elif cid == "dgn:leave":
+                result = d.leave(user.id, now)
+            elif cid == "dgn:onward":
+                result = d.onward(user.id, now)
+            elif cid == "dgn:new":
+                if d.exp and d.exp.active:
+                    result = None
+                else:
+                    d.start_expedition(now)
+                    result = type("R", (), {"ok": True, "message": "", "needs_character": False})()
+            else:
+                return
+        if result is None:
+            await interaction.response.send_message("An expedition is already underway.", ephemeral=True)
+        elif result.needs_character:
+            await self.open_panel(interaction)
+        elif result.ok and cid != "dgn:leave":
+            await interaction.response.defer()
+        else:
+            await interaction.response.send_message(result.message, ephemeral=True)
+
+    # --- character panel -------------------------------------------------------
+    async def open_panel(self, interaction, note=None):
+        player = self.dungeon.player(interaction.user.id)
+        if player is None:
+            await interaction.response.send_message(embed=render.starter_embed(self.content),
+                                                    view=StarterView(self), ephemeral=True)
+            return
+        await interaction.response.send_message(embed=render.character_embed(self.dungeon, player, time.time(), note),
+                                                view=CharacterView(self, player), ephemeral=True)
+
+    async def refresh_panel(self, interaction, note=None):
+        player = self.dungeon.player(interaction.user.id)
+        await interaction.response.edit_message(embed=render.character_embed(self.dungeon, player, time.time(), note),
+                                                view=CharacterView(self, player))
+
+    @app_commands.command(name="dungeon", description="Your Workshop Below character: stats, gear and bag")
+    async def dungeon_command(self, interaction: discord.Interaction):
+        await self.open_panel(interaction)
+
+
+class StarterView(discord.ui.View):
+    def __init__(self, cog):
+        super().__init__(timeout=600)
+        self.cog = cog
+        options = [discord.SelectOption(label=i.name, value=i.id, description=f"{i.family}: {i.flavor}"[:100])
+                   for i in cog.content.starters()]
+        select = discord.ui.Select(placeholder="Choose your starting weapon…", options=options)
+        select.callback = self.choose
+        self.add_item(select)
+
+    async def choose(self, interaction):
+        starter = interaction.data["values"][0]
+        async with self.cog.lock:
+            store = self.cog.dungeon.store
+            if store.get_player(interaction.user.id) is None:
+                store.save_player(ch.new_player(self.cog.content, interaction.user.id,
+                                                interaction.user.display_name, starter, time.time()))
+        await self.cog.refresh_panel(
+            interaction, note="Welcome, adventurer! Close this and pick an action on the dungeon message to join in.")
+
+
+class CharacterView(discord.ui.View):
+    def __init__(self, cog, player):
+        super().__init__(timeout=900)
+        self.cog = cog
+        content = cog.content
+        d = cog.dungeon
+        inside = d.exp is not None and player.user_id in d.exp.members
+        reachable = player.bag() + ([] if inside else player.stash())
+
+        if player.points:
+            for stat, emoji in STAT_BUTTONS:
+                button = discord.ui.Button(label=f"+1 {stat.title()}", emoji=emoji,
+                                           style=discord.ButtonStyle.success, row=0)
+                button.callback = self._spend(stat)
+                self.add_item(button)
+
+        def by_quality(items):
+            order = {r: i for i, r in enumerate(ch.RARITIES)}
+            return sorted(items, key=lambda i: (-order[i.rarity], -i.ilvl, i.id))
+
+        gear = by_quality([i for i in reachable if content.items[i.base].slot != "consumable"])
+        if gear:
+            select = discord.ui.Select(placeholder="Equip an item…", row=1, options=[
+                discord.SelectOption(label=ch.item_name(content, i)[:100], value=str(i.id),
+                                     emoji=ch.RARITY_EMOJI[i.rarity],
+                                     description=f"{content.items[i.base].slot}: {ch.item_summary(content, i)}"[:100])
+                for i in gear[:25]])
+            select.callback = self._equip
+            self.add_item(select)
+
+        usable = {}
+        for i in reachable:
+            if content.items[i.base].slot == "consumable":
+                usable.setdefault(i.base, []).append(i)
+        if usable:
+            select = discord.ui.Select(placeholder="Use a consumable…", row=2, options=[
+                discord.SelectOption(label=f"{content.items[base].name} ×{len(items)}", value=str(items[0].id),
+                                     description=ch.item_summary(content, items[0])[:100])
+                for base, items in list(usable.items())[:25]])
+            select.callback = self._use
+            self.add_item(select)
+
+        if not inside:
+            junk = by_quality([i for i in reachable if not i.equipped])[::-1]
+            if junk:
+                select = discord.ui.Select(placeholder="Salvage an item for coins…", row=3, options=[
+                    discord.SelectOption(label=ch.item_name(content, i)[:100], value=str(i.id),
+                                         emoji=ch.RARITY_EMOJI[i.rarity],
+                                         description=f"Salvage for {ch.item_value(content, i)} coins")
+                    for i in junk[:25]])
+                select.callback = self._salvage
+                self.add_item(select)
+
+        refresh = discord.ui.Button(label="Refresh", emoji="🔄", row=4)
+        refresh.callback = self._refresh
+        self.add_item(refresh)
+
+    def _player(self, interaction):
+        return self.cog.dungeon.player(interaction.user.id)
+
+    def _spend(self, stat):
+        async def callback(interaction):
+            async with self.cog.lock:
+                player = self._player(interaction)
+                ok = ch.spend_point(player, stat)
+                self.cog.dungeon.store.save_player(player)
+                self.cog.dungeon.dirty = True
+            await self.cog.refresh_panel(interaction, note=f"+1 {stat.title()}!" if ok else "No points to spend.")
+        return callback
+
+    async def _equip(self, interaction):
+        async with self.cog.lock:
+            player = self._player(interaction)
+            item = player.item(int(interaction.data["values"][0]))
+            inside = self.cog.dungeon.exp and player.user_id in self.cog.dungeon.exp.members
+            if item is None or item.equipped or (inside and item.location == "stash"):
+                note = "You can't reach that right now."
+            else:
+                note = ch.equip(self.cog.content, player, item)
+                self.cog.dungeon.store.save_player(player)
+                self.cog.dungeon.dirty = True
+        await self.cog.refresh_panel(interaction, note=note)
+
+    async def _use(self, interaction):
+        async with self.cog.lock:
+            result = self.cog.dungeon.use_item(interaction.user.id, int(interaction.data["values"][0]), time.time())
+        await self.cog.refresh_panel(interaction, note=result.message)
+
+    async def _salvage(self, interaction):
+        async with self.cog.lock:
+            d = self.cog.dungeon
+            player = self._player(interaction)
+            item = player.item(int(interaction.data["values"][0]))
+            if item is None or item.equipped or (d.exp and player.user_id in d.exp.members):
+                note = "You can only salvage in town."
+            else:
+                value = ch.item_value(self.cog.content, item)
+                player.items.remove(item)
+                player.coins += value
+                d.store.save_player(player)
+                note = f"Salvaged {ch.item_name(self.cog.content, item)} for {value} coins."
+        await self.cog.refresh_panel(interaction, note=note)
+
+    async def _refresh(self, interaction):
+        await self.cog.refresh_panel(interaction)
+
+
+async def setup(bot):
+    config = Config.load()
+    if not config.dungeon_channel_id:
+        raise RuntimeError("DUNGEON_CHANNEL_ID is not set; the dungeon stays closed.")
+    await bot.add_cog(DungeonCog(bot, config))
+    logger.info("✅ Dungeon cog loaded")

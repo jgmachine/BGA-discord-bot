@@ -1,0 +1,480 @@
+# Base items. Drops roll a rarity and random bonuses on top (affixes.yaml).
+# slot: weapon | offhand | armor | trinket | consumable
+# Weapon families: dagger (strikes twice, Agility), hammer (stuns, Might),
+#   whip (splashes a second target, Agility), spear (+30% vs unhurt foes, Might),
+#   tome (spells, Wits).
+# Off-hand families: shield (Guard action), lantern (better at traps), flask (Patch Up action).
+# mods keys: might agility wits vitality damage armor hp crit dodge heal coins xp loot warmth stun bag
+# aura: bonuses for everyone in the expedition (the strongest of each applies; no stacking).
+# starter: true means a new adventurer can pick it as their first weapon.
+
+# --- weapons -----------------------------------------------------------------
+candy-cane-shiv:
+  name: Candy Cane Shiv
+  slot: weapon
+  family: dagger
+  damage: [2, 3]
+  value: 6
+  weight: 8
+  floors: [1, 2, 3]
+  starter: true
+  flavor: Sharpened to a minty point. Strikes twice.
+
+ornament-shard:
+  name: Ornament Shard
+  slot: weapon
+  family: dagger
+  damage: [2, 4]
+  mods: {crit: 3}
+  value: 8
+  weight: 6
+  floors: [1, 2, 3]
+  flavor: A jagged sliver of a glass bauble. It still reflects the tree lights.
+
+santas-letter-opener:
+  name: Santa's Letter Opener
+  slot: weapon
+  family: dagger
+  damage: [3, 4]
+  mods: {wits: 1}
+  value: 14
+  weight: 3
+  floors: [2, 3]
+  flavor: Has opened a billion wish lists. Knows what you asked for.
+
+workshop-hammer:
+  name: Workshop Hammer
+  slot: weapon
+  family: hammer
+  damage: [3, 6]
+  value: 6
+  weight: 8
+  floors: [1, 2, 3]
+  starter: true
+  flavor: Built toys for a century. Now it unbuilds them. Can stun.
+
+nutcracker-mallet:
+  name: Nutcracker's Mallet
+  slot: weapon
+  family: hammer
+  damage: [4, 7]
+  value: 14
+  weight: 4
+  floors: [2, 3]
+  flavor: Stolen from a nutcracker's belt. It wants its owner back.
+
+snow-globe-flail:
+  name: Snow-Globe Flail
+  slot: weapon
+  family: hammer
+  damage: [3, 7]
+  mods: {stun: 5}
+  value: 10
+  weight: 5
+  floors: [1, 2, 3]
+  flavor: A snow globe on a chain. Shake well before use.
+
+tinsel-whip:
+  name: Tinsel Whip
+  slot: weapon
+  family: whip
+  damage: [2, 4]
+  value: 6
+  weight: 8
+  floors: [1, 2, 3]
+  starter: true
+  flavor: Sparkly, stingy, and long enough to catch two foes at once.
+
+ribbon-lash:
+  name: Ribbon Lash
+  slot: weapon
+  family: whip
+  damage: [3, 4]
+  value: 8
+  weight: 6
+  floors: [1, 2, 3]
+  flavor: Curling ribbon, tightly wound and snapping with intent.
+
+garland-chain:
+  name: Garland Chain
+  slot: weapon
+  family: whip
+  damage: [3, 5]
+  mods: {agility: 1}
+  value: 14
+  weight: 4
+  floors: [2, 3]
+  flavor: A string of bulbs that still lights up on impact.
+
+peppermint-pole:
+  name: Peppermint Pole
+  slot: weapon
+  family: spear
+  damage: [3, 5]
+  value: 6
+  weight: 8
+  floors: [1, 2, 3]
+  starter: true
+  flavor: Striped and sticky. Hits hardest before your foe knows it's in a fight.
+
+knitting-needle-spear:
+  name: Knitting-Needle Spear
+  slot: weapon
+  family: spear
+  damage: [3, 6]
+  value: 9
+  weight: 6
+  floors: [1, 2, 3]
+  flavor: Grandma's, and she wants it back by Sunday.
+
+icicle-pike:
+  name: Icicle Pike
+  slot: weapon
+  family: spear
+  damage: [4, 6]
+  mods: {stun: 5}
+  value: 16
+  weight: 3
+  floors: [3]
+  flavor: Never melts. Hums with a cold that bites.
+
+elf-manual:
+  name: Elf Manual
+  slot: weapon
+  family: tome
+  damage: [2, 5]
+  value: 6
+  weight: 8
+  floors: [1, 2, 3]
+  starter: true
+  flavor: Chapter 7, "Workplace Safety", has been torn out and replaced with curses. Uses Wits.
+
+naughty-list:
+  name: The Naughty List
+  slot: weapon
+  family: tome
+  damage: [3, 6]
+  mods: {crit: 4}
+  value: 14
+  weight: 4
+  floors: [2, 3]
+  flavor: Your name is on it. So is everyone's. Read it aloud and things wither.
+
+carol-book:
+  name: Carol Book
+  slot: weapon
+  family: tome
+  damage: [3, 5]
+  mods: {heal: 2}
+  value: 10
+  weight: 5
+  floors: [1, 2, 3]
+  flavor: Every verse is a little bit wrong, in a way that hurts to hear.
+
+# --- off-hands ---------------------------------------------------------------
+cookie-tin-lid:
+  name: Cookie-Tin Lid
+  slot: offhand
+  family: shield
+  block: 0.4
+  mods: {armor: 1}
+  value: 6
+  weight: 8
+  floors: [1, 2, 3]
+  flavor: The cookies are long gone. The dents tell stories. Lets you Guard the party.
+
+wrapping-board:
+  name: Wrapping Board
+  slot: offhand
+  family: shield
+  block: 0.35
+  mods: {armor: 1, hp: 4}
+  value: 7
+  weight: 6
+  floors: [1, 2, 3]
+  flavor: A plank of the wrapping station, still covered in tape. Lets you Guard the party.
+
+sled-runner-shield:
+  name: Sled-Runner Shield
+  slot: offhand
+  family: shield
+  block: 0.5
+  mods: {armor: 2}
+  value: 14
+  weight: 4
+  floors: [2, 3]
+  flavor: Bent from a crashed sleigh. Whoever crashed it didn't need it anymore.
+
+hollow-bulb-lantern:
+  name: Hollow-Bulb Lantern
+  slot: offhand
+  family: lantern
+  mods: {wits: 1}
+  value: 6
+  weight: 7
+  floors: [1, 2, 3]
+  flavor: A giant tree bulb with a candle inside. Traps can't hide from it.
+
+candle-stub-lantern:
+  name: Candle-Stub Lantern
+  slot: offhand
+  family: lantern
+  mods: {wits: 1, warmth: 1}
+  value: 8
+  weight: 5
+  floors: [1, 2, 3]
+  flavor: Barely a flame, but it keeps your fingers warm.
+
+eggnog-flask:
+  name: Eggnog Flask
+  slot: offhand
+  family: flask
+  value: 6
+  weight: 7
+  floors: [1, 2, 3]
+  flavor: Bottomless, somehow. Lets you Patch Up whoever's hurt worst.
+
+thermos-of-cocoa:
+  name: Thermos of Cocoa
+  slot: offhand
+  family: flask
+  mods: {heal: 2, warmth: 1}
+  value: 10
+  weight: 5
+  floors: [1, 2, 3]
+  flavor: Still piping hot after all these years. Lets you Patch Up whoever's hurt worst.
+
+carolers-lantern:
+  name: Caroler's Lantern
+  slot: offhand
+  family: lantern
+  mods: {wits: 1}
+  aura: {wits: 2}
+  value: 14
+  weight: 2
+  floors: [1, 2, 3]
+  flavor: Its light carries a tune. Everyone in the party sees traps and locks more clearly.
+
+# --- armor -------------------------------------------------------------------
+elf-apron:
+  name: Elf Apron
+  slot: armor
+  mods: {armor: 1}
+  value: 4
+  weight: 8
+  floors: [1, 2, 3]
+  flavor: Pockets full of tiny screws and one tiny, unexplained tooth.
+
+ugly-sweater:
+  name: Ugly Sweater
+  slot: armor
+  mods: {armor: 3}
+  value: 8
+  weight: 7
+  floors: [1, 2, 3]
+  flavor: "+3 armor, -10 dignity. Dignity does nothing. Wear it proudly."
+
+wool-long-johns:
+  name: Wool Long Johns
+  slot: armor
+  mods: {armor: 1, hp: 6}
+  value: 7
+  weight: 6
+  floors: [1, 2, 3]
+  flavor: Itchy, warm, and with a trap door you'd rather not discuss.
+
+gift-wrap-armor:
+  name: Gift-Wrap Armor
+  slot: armor
+  mods: {armor: 2, dodge: 3}
+  value: 8
+  weight: 6
+  floors: [1, 2, 3]
+  flavor: Forty layers of paper and tape. Crinkles loudly. Surprisingly hard to hit.
+
+reindeer-hide-vest:
+  name: Reindeer-Hide Vest
+  slot: armor
+  mods: {armor: 3, agility: 1}
+  value: 14
+  weight: 4
+  floors: [2, 3]
+  flavor: You'd rather not know which one. (It was Cupid.)
+
+nutcracker-breastplate:
+  name: Nutcracker Breastplate
+  slot: armor
+  mods: {armor: 5, agility: -1}
+  value: 20
+  weight: 3
+  floors: [3]
+  flavor: Lacquered oak with gold trim. Heavy, loud, and very hard to dent.
+
+yule-log-cloak:
+  name: Yule-Log Cloak
+  slot: armor
+  mods: {armor: 2}
+  aura: {armor: 1}
+  value: 16
+  weight: 2
+  floors: [2, 3]
+  flavor: Smells of woodsmoke. Huddling near it toughens up the whole party.
+
+# --- trinkets ----------------------------------------------------------------
+jingle-bell:
+  name: Jingle Bell
+  slot: trinket
+  mods: {agility: 2}
+  value: 6
+  weight: 7
+  floors: [1, 2, 3]
+  flavor: Every step jingles. Somehow, it makes you faster.
+
+lucky-wishbone:
+  name: Lucky Wishbone
+  slot: trinket
+  mods: {crit: 5}
+  value: 8
+  weight: 6
+  floors: [1, 2, 3]
+  flavor: From last year's goose. You both made a wish. Yours came true.
+
+lump-of-coal:
+  name: Lump of Coal
+  slot: trinket
+  mods: {might: 3}
+  value: 2
+  weight: 6
+  floors: [1, 2, 3]
+  flavor: You were naughty. You were rewarded anyway. Squeeze it when you swing.
+
+snowflake-pin:
+  name: Snowflake Pin
+  slot: trinket
+  mods: {dodge: 4}
+  value: 8
+  weight: 6
+  floors: [1, 2, 3]
+  flavor: No two are alike, and no one can quite pin you down.
+
+golden-ring:
+  name: Golden Ring
+  slot: trinket
+  mods: {coins: 15}
+  value: 12
+  weight: 4
+  floors: [1, 2, 3]
+  flavor: One of five. Nobody knows where the other four went.
+
+elf-ear-cuff:
+  name: Elf Ear Cuff
+  slot: trinket
+  mods: {wits: 2}
+  value: 6
+  weight: 7
+  floors: [1, 2, 3]
+  flavor: Makes your ears a little pointier and your thoughts a little sharper.
+
+goose-feather:
+  name: Goose Feather
+  slot: trinket
+  mods: {stun: 8}
+  value: 8
+  weight: 5
+  floors: [1, 2, 3]
+  flavor: From a Silly Goose. Foes sometimes freeze, expecting a honk.
+
+tiny-snow-globe:
+  name: Tiny Snow Globe
+  slot: trinket
+  mods: {bag: 2}
+  value: 10
+  weight: 4
+  floors: [1, 2, 3]
+  flavor: There's a whole village inside, with room to store your things. Two more bag slots.
+
+candy-button:
+  name: Candy Button
+  slot: trinket
+  mods: {hp: 5}
+  value: 4
+  weight: 7
+  floors: [1, 2, 3]
+  flavor: Sewn on like a lucky charm. Do not eat. (You will eat it.)
+
+mistletoe-sprig:
+  name: Mistletoe Sprig
+  slot: trinket
+  mods: {heal: 3}
+  value: 8
+  weight: 5
+  floors: [1, 2, 3]
+  flavor: Hold it over a friend and they feel much better. Awkward, but effective.
+
+star-topper:
+  name: Star Topper
+  slot: trinket
+  aura: {damage: 1}
+  value: 16
+  weight: 2
+  floors: [2, 3]
+  flavor: The star from the top of the great tree. Everyone in the party fights a little brighter.
+
+festive-banner:
+  name: Festive Banner
+  slot: trinket
+  aura: {crit: 4}
+  value: 14
+  weight: 2
+  floors: [1, 2, 3]
+  flavor: A tattered pennant reading NOEL. Waving it gives the whole party +4% crit.
+
+sleigh-bell-collar:
+  name: Sleigh-Bell Collar
+  slot: trinket
+  aura: {xp: 10}
+  value: 14
+  weight: 2
+  floors: [1, 2, 3]
+  flavor: Off a reindeer that went missing. The whole party learns faster (+10% XP).
+
+# --- consumables -------------------------------------------------------------
+eggnog:
+  name: Eggnog
+  slot: consumable
+  effect: heal
+  amount: 15
+  value: 3
+  weight: 10
+  floors: [1, 2, 3]
+  flavor: Thick, sweet, and restoring. Heals you.
+
+peppermint-bark:
+  name: Peppermint Bark
+  slot: consumable
+  effect: heal
+  amount: 8
+  value: 2
+  weight: 8
+  floors: [1, 2, 3]
+  flavor: A crunchy little pick-me-up. Heals a bit.
+
+hot-cocoa:
+  name: Hot Cocoa
+  slot: consumable
+  effect: warmth
+  amount: 4
+  value: 4
+  weight: 7
+  floors: [1, 2, 3]
+  flavor: Marshmallows included. Restores 4 Warmth.
+
+fruitcake:
+  name: Fruitcake
+  slot: consumable
+  effect: throw
+  amount: 18
+  value: 3
+  weight: 5
+  floors: [1, 2, 3]
+  flavor: Dense enough to bend light. Throw it at a monster for big damage.

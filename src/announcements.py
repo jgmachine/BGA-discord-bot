@@ -2,7 +2,8 @@
 
 To announce a change, add an entry at the END of ANNOUNCEMENTS with a new unique
 id, today's date, and the channel it belongs in: "bga" (the BGA notifications
-channel) for BGA features, "counting" for the counting game. Write it for server
+channel) for BGA features, "counting" for the counting game. (The dungeon posts
+its own opening announcement in src/dungeon/cog.py.) Write it for server
 members, not developers: what they can now do, in plain words. Skip the entry
 when the feature already announces itself where members will see it.
 
