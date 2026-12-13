@@ -181,9 +181,9 @@ def party_text(d, now, max_lines=MAX_PARTY_LINES):
     else:
         lines.append("**Nobody's in the fight.** Press **Pick your move** to join. You'll pick one move "
                      "each round, and once you're in, you're in until the floor is done.")
-    if len(party) < need:
-        lines.append(f"⚠️ Floor {exp.room.floor} is built for **{need}+** adventurers. "
-                     f"{len(party)} {'is' if len(party) == 1 else 'are'} in: bring friends!")
+    if 0 < len(party) < need:  # a hint, never the number: how many it takes is for players to find out
+        lines.append("-# ⚠️ The monsters here look like a lot for " + ("one adventurer" if len(party) == 1 else
+                     "so few") + ". More hands, and stronger ones, would help.")
     resting = []
     for key in exp.last_seen:
         p = d.player(int(key))
@@ -386,12 +386,15 @@ def beta_announcement(content):
     return view, files
 
 
+COMBAT_TITLE = "## ⚔️ Combat overhaul: the workshop fights back"
+
+
 def combat_announcement():
     """The one-time post that combat has been rebuilt (beta)."""
     view = discord.ui.LayoutView(timeout=None)
     box = discord.ui.Container(accent_colour=0xB3261E)
     box.add_item(discord.ui.TextDisplay(
-        "## ⚔️ Combat overhaul: the workshop fights back\n"
+        f"{COMBAT_TITLE}\n"
         "The first version was too easy, so fights have been rebuilt to feel real and to need a party. "
         "Everyone starts fresh once more (it's a beta!)."))
     box.add_item(discord.ui.Separator())
@@ -406,9 +409,9 @@ def combat_announcement():
         "board marks it for everyone, for good.\n"
         "😵 **Hits leave marks.** Hammers daze, blades open bleeding wounds, spells set things burning. "
         "The monsters daze, cut, blind and tangle you right back. A bandage stops the bleeding.\n"
-        "👥 **You can't do this alone.** Floor 1 is built for **2+** adventurers, floor 2 for **3+**, "
-        "floor 3 for **4+**. If everyone in the fight falls, the monsters recover. Bring friends, and "
-        "bring different weapons.\n"
+        "👥 **You can't do this alone.** The deeper you go, the tougher it gets: more people, and "
+        "stronger ones, make all the difference. If everyone in the fight falls, the monsters recover. "
+        "Bring friends, and bring different weapons.\n"
         "⏳ **The countdown to the next round** now sits at the top of the board."))
     box.add_item(discord.ui.Separator())
     box.add_item(discord.ui.TextDisplay(

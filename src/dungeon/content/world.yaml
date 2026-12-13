@@ -36,7 +36,8 @@ zones:
         flavor: A great oak door carved with marching soldiers. Something enormous stands at attention before it.
 
 # party: the fewest adventurers a floor is built for. Fewer than that and the
-# monsters are still sized for the full party.
+# monsters are still sized for the full party. Kept secret from players: the board
+# only hints that more hands would help.
 floors:
   1: {zone: toy-workshop, rooms: 3, level: 1, party: 2}
   2: {zone: toy-workshop, rooms: 4, level: 3, party: 3}
