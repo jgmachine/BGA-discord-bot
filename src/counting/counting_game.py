@@ -1,6 +1,7 @@
 import json
 import logging
 import random
+import time
 from dataclasses import asdict
 import discord
 from discord.ext import commands, tasks
@@ -10,7 +11,7 @@ from src.database import Database
 from src.config import Config
 from pathlib import Path
 
-from . import christmas
+from . import boards, christmas
 
 # Mentions in event posts show names without pinging everyone each morning.
 NO_PINGS = discord.AllowedMentions.none()
@@ -39,6 +40,9 @@ class CountingGame(commands.Cog):
         self.counting_channel = None
         self.ready = False
         self.round = christmas.Round()
+        # (number, until): the next number of a round that just ended, ignored for a few
+        # seconds so someone typing it while the win is celebrated doesn't get coal
+        self.late = None
         self._load_game_state()
         logger.info(f"CountingGame initialized with channel ID: {self.config.counting_channel_id}")
 
@@ -230,124 +234,83 @@ class CountingGame(commands.Cog):
             return f"🔥 {username}'s winning streak: {streak} in a row!"
         return ""
 
-    async def _show_leaderboard(self, channel):
-        """Create and return the leaderboard embed (festive Dec 13 – Jan 1)."""
-        leaders = self.database.get_leaderboard_with_streaks()
-
-        if not leaders:
-            return "No winners yet!"
-
-        festive = self._festive()
-        gifts = dict(self.database.gift_leaders(100)) if festive else {}
-        total_games = sum(wins for _, wins, _ in leaders)
-        top_title, top_color, _, _ = self._get_rank_info(leaders[0][1] if leaders else 0)
-
-        if festive:
-            embed = discord.Embed(
-                title="🎄 Silly Goose Christmas Championship 🎄",
-                description=(f"🎁 Rounds played: {total_games}\n"
-                             f"🌟 Top of the tree: {christmas.festive_title(top_title)}"),
-                color=discord.Color.red(),
-            )
-        else:
-            embed = discord.Embed(
-                title="🦢 Silly Goose Championship Board",
-                description=f"Total Games Played: {total_games}\nCurrent Champion: {top_title}",
-                color=top_color
-            )
-
-        # Medal emojis for top 3
-        medals = ["🥇", "🥈", "🥉"]
-
-        for i, (user_id, wins, streak) in enumerate(leaders, 1):
+    async def _name(self, user_id):
+        user = self.bot.get_user(user_id)
+        if user is None:
             try:
                 user = await self.bot.fetch_user(user_id)
-                name = user.name if user else f"Unknown User ({user_id})"
-            except discord.NotFound:
-                name = f"Unknown User ({user_id})"
+            except discord.HTTPException:
+                return f"Unknown User ({user_id})"
+        return user.name
 
-            title, _, progress, next_threshold = self._get_rank_info(wins)
+    def _badge_note(self, user_id, day):
+        """'🏅 New badge: 🍐 (3 of 12)' the first time someone wins a gift on a day."""
+        if self.database.has_badge(user_id, day):
+            return ""
+        have = len(self.database.badges().get(user_id, set())) + 1
+        return f"🏅 **New badge:** {christmas.DAYS[day].emoji} ({have} of {christmas.EVENT_DAYS})"
 
-            # Format position with medal if in top 3
-            position = f"{medals[i-1]} " if i <= 3 else f"#{i} "
+    async def _event_view(self, new_round=None):
+        """The 12 Days board: badges and gifts up front, all-time wins in the background."""
+        badges = self.database.badges()
+        standings = self.database.season_standings(200)
+        standings.sort(key=lambda r: (-len(badges.get(r[0], ())), -r[1]))  # badges, then gifts
+        collectors = [(await self._name(uid), badges.get(uid, set()), gifts)
+                      for uid, gifts, _, _ in standings[:boards.MAX_LINES]]
+        collectors += [("", set(), 0)] * max(0, len(standings) - boards.MAX_LINES)
+        top = self.database.get_leaderboard_with_streaks(1)
+        leader = (await self._name(top[0][0]), top[0][1]) if top else None
+        return boards.event_view(christmas.day_number(), collectors, leader,
+                                 self.database.total_wins(), new_round)
 
-            if festive:
-                if i == 1:
-                    name = f"🎅 {name} 🎅"
-                lines = [
-                    f"**{christmas.festive_title(title)}**",
-                    f"{christmas.festive_bar(progress)} {wins}/{next_threshold} wins",
-                ]
-                if gifts.get(user_id):
-                    lines.append(f"🎁 {gifts[user_id]} Christmas gifts")
-                if streak >= 3:
-                    lines.append(f"🔥 Roasting on an open fire! ({streak} streak)")
-                value = "\n".join(lines)
-            else:
-                progress_bar = self._create_progress_bar(wins, progress)
-                # Special formatting for current winner
-                if i == 1:
-                    name = f"👑 {name} 👑"
-                value = (
-                    f"**{title}**\n"
-                    f"`{progress_bar}` {wins}/{next_threshold} wins ({progress:.1f}%)\n"
-                    f"{'🔥 On Fire! (' + str(streak) + ' streak)' if streak >= 3 else ''}"
-                )
+    async def _alltime_view(self, new_round=None):
+        festive = self._festive()
+        rows = []
+        for uid, wins, streak in self.database.get_leaderboard_with_streaks(boards.MAX_LINES):
+            title = self._get_rank_info(wins)[0]
+            rows.append((await self._name(uid), wins,
+                         christmas.festive_title(title) if festive else title, streak))
+        return boards.alltime_view(rows, self.database.total_wins(), festive, new_round)
 
-            embed.add_field(
-                name=f"{position}{name}",
-                value=value,
-                inline=False
-            )
+    async def _board(self, new_round=None):
+        """The board posted after each round: the 12 Days board during the event and
+        its afterglow (through Jan 1), the all-time board otherwise."""
+        if self._festive():
+            return await self._event_view(new_round)
+        return await self._alltime_view(new_round)
 
-        if festive:
-            embed.set_footer(text="🦢 HO-nk Ho-nk HO-nk! Most wins becomes Santa's Head Goose 🎅")
-        else:
-            embed.set_footer(text="🎯 Target: Get the most wins to become the Legendary Goose!")
-        return embed
+    def _card_view(self, user):
+        wins, streak, rank, players = self.database.player_score(user.id)
+        title, _, progress, next_threshold = self._get_rank_info(wins)
+        festive = self._festive()
+        bar = (christmas.festive_bar(progress) if festive
+               else f"`{self._create_progress_bar(wins, progress)}`")
+        badges = self.database.badges().get(user.id, set()) if festive else None
+        return boards.card_view(user.display_name,
+                                christmas.festive_title(title) if festive else title,
+                                bar, wins, next_threshold, rank, players, streak,
+                                badges, self.database.gift_total(user.id) if festive else 0)
 
-    async def _name(self, user_id):
+    @commands.Cog.listener()
+    async def on_interaction(self, interaction: discord.Interaction):
+        """The board's buttons: My card, All-time board, 12 Days board (private replies)."""
+        if interaction.type != discord.InteractionType.component:
+            return
+        cid = (interaction.data or {}).get("custom_id", "")
+        if not cid.startswith("cnt:"):
+            return
         try:
-            user = await self.bot.fetch_user(user_id)
-            return user.name if user else f"Unknown User ({user_id})"
-        except discord.NotFound:
-            return f"Unknown User ({user_id})"
-
-    async def _season_board(self):
-        """The 12 Days of Counting scoreboard: gifts collected during the event only."""
-        standings = self.database.season_standings(15)
-        gifts_given, rounds_won = self.database.season_totals()
-        day = christmas.day_number()
-        if day:
-            rules = christmas.DAYS[day]
-            heading = f"Day {day} of 12"
-            today = (f"{rules.emoji} Today: **{rules.gift_line}**, so every win is worth "
-                     f"**{day}** gift{'s' if day > 1 else ''}")
-        else:
-            heading, today = "final standings", "🎅 The 12 Days are over. Merry Christmas!"
-        embed = discord.Embed(
-            title=f"🎄 12 Days of Counting: {heading} 🎄",
-            description=(f"{today}\n🎁 Gifts given: {gifts_given} · 🪿 Rounds won: {rounds_won}\n"
-                         "-# Only this event's gifts count here. The all-time board is "
-                         "untouched: `/counting_leaderboard`"),
-            color=discord.Color.red(),
-        )
-        if not standings:
-            embed.add_field(name="No gifts yet", value="Be the first to find a hidden number! 🎁",
-                            inline=False)
-        medals = ["🥇", "🥈", "🥉"]
-        for i, (user_id, gifts, wins, days) in enumerate(standings):
-            name = await self._name(user_id)
-            emojis = "".join(christmas.DAYS[int(d)].emoji
-                             for d in sorted({int(x) for x in str(days).split(",") if x}))
-            embed.add_field(
-                name=f"{medals[i] if i < 3 else f'#{i + 1}'} {'🎅 ' if i == 0 else ''}{name}",
-                value=f"🎁 **{gifts}** gift{'s' if gifts != 1 else ''} · "
-                      f"{wins} win{'s' if wins != 1 else ''} {emojis}",
-                inline=False,
-            )
-        embed.set_footer(text="💝 Most gifts by Christmas Eve is crowned True Love")
-        return embed
+            if cid == "cnt:me":
+                view = self._card_view(interaction.user)
+            elif cid == "cnt:all":
+                view = await self._alltime_view()
+            elif cid == "cnt:event":
+                view = await self._event_view()
+            else:
+                return
+            await interaction.response.send_message(view=view, ephemeral=True)
+        except Exception:
+            logger.exception("Counting board button failed")
 
     async def _reject(self, message, text):
         await message.add_reaction(self._wrong_reaction())
@@ -376,6 +339,11 @@ class CountingGame(commands.Cog):
         start = self._start_value()
         new_round = self.current_count == -1
         expected = start if new_round else self.current_count + rules.step
+
+        if (self.late and time.monotonic() < self.late[1] and number == self.late[0]
+                and number != expected):
+            await message.add_reaction("⌛")  # too late: that round just ended
+            return
 
         if new_round:
             if number != start:
@@ -412,63 +380,61 @@ class CountingGame(commands.Cog):
             self.round.pear = None
             await message.add_reaction("🍐")
             if festive_day:
+                badge = self._badge_note(message.author.id, festive_day)
                 self.database.add_gift(message.author.id, festive_day, 1, kind="pear")
                 total = self.database.gift_total(message.author.id)
                 await message.channel.send(
                     f"🍐 {message.author.mention} found the **pear tree**! Bonus: "
                     f"{christmas.DAYS[festive_day].gift_line}. ({christmas.gifts_so_far(total)})"
+                    + (f"\n{badge}" if badge else "")
                 )
 
         if number in self.round.targets:
             self.round.targets.remove(number)
             self._record_win(message.author.id)
+            badge = self._badge_note(message.author.id, festive_day) if festive_day else ""
+            if festive_day:
+                self.database.add_stat("wins")
+                self.database.add_gift(message.author.id, festive_day, festive_day)
+            round_over = not self.round.targets
+            if round_over:
+                # Start the next round now, before the celebration posts: numbers typed
+                # meanwhile can't continue the finished round. last_counter stays the
+                # winner, so they can't start it.
+                self._start_new_round()
+                self.late = (number + rules.step, time.monotonic() + 15)
+            else:
+                self.target_number = self.round.targets[0]
+                self._save_game_state()
             await message.channel.send(
                 christmas.winner_gif(festive_day) if self._festive()
                 else self._get_random_goose_gif()
             )
-            await message.channel.send(
-                christmas.WIN_SHOUT if self._festive() else "🦢 HONK HONK! We have a winner!"
-            )
-            await message.channel.send(f"Congratulations {message.author.mention}, you are now the holder of the Silly Goose! 🎉")
+            # One message for the celebration (fewer posts, less lag)
+            lines = [
+                christmas.WIN_SHOUT if self._festive() else "🦢 HONK HONK! We have a winner!",
+                f"Congratulations {message.author.mention}, you are now the holder of the Silly Goose! 🎉",
+            ]
             if festive_day:
-                self.database.add_stat("wins")
-                self.database.add_gift(message.author.id, festive_day, festive_day)
                 total = self.database.gift_total(message.author.id)
-                await message.channel.send(
-                    f"🎁 {message.author.mention} receives "
-                    f"**{christmas.DAYS[festive_day].gift_line}**! ({christmas.gifts_so_far(total)})"
-                )
-
-            # Get current streak and show streak message BEFORE leaderboard
-            results = self.database.get_leaderboard_with_streaks(1)
-            if results and len(results) > 0:
-                _, _, streak = results[0]
-                streak_msg = (christmas.festive_streak(streak, message.author.name)
-                              if self._festive()
-                              else self._get_streak_message(streak, message.author.name))
-                if streak_msg:
-                    await message.channel.send(streak_msg)
-
-            if self.round.targets:
+                lines.append(f"🎁 You receive **{christmas.DAYS[festive_day].gift_line}**! "
+                             f"({christmas.gifts_so_far(total)})")
+                if badge:
+                    lines.append(badge)
+            streak = self.database.player_score(message.author.id)[1]
+            streak_msg = (christmas.festive_streak(streak, message.author.name)
+                          if self._festive()
+                          else self._get_streak_message(streak, message.author.name))
+            if streak_msg:
+                lines.append(streak_msg)
+            if not round_over:
                 left = len(self.round.targets)
-                await message.channel.send(
-                    f"🪿 {left} more hidden number{'s' if left > 1 else ''} this round. Keep counting!"
-                )
-                self.target_number = self.round.targets[0]
-            else:
-                # During the 12 Days the round-end board is the event's own scoreboard;
-                # the all-time board is untouched and stays on /counting_leaderboard.
-                leaderboard = (await self._season_board() if festive_day
-                               else await self._show_leaderboard(message.channel))
-                await message.channel.send(
-                    content="" if isinstance(leaderboard, discord.Embed) else leaderboard,
-                    embed=leaderboard if isinstance(leaderboard, discord.Embed) else None
-                )
-                # Keep last_counter to prevent winner from starting next round
-                self._start_new_round()
-                await message.channel.send(
-                    f"New round starting! I'm a computer, so start at {self._start_value()}!"
-                )
+                lines.append(f"🪿 {left} more hidden number{'s' if left > 1 else ''} this round. Keep counting!")
+            await message.channel.send("\n".join(lines))
+            if round_over:
+                board = await self._board(
+                    f"🔔 **New round starting!** I'm a computer, so start at **{self._start_value()}**!")
+                await message.channel.send(view=board, allowed_mentions=discord.AllowedMentions.none())
         else:
             await message.add_reaction(self._correct_reaction())
             if rules.hints and number != start:
@@ -539,10 +505,15 @@ class CountingGame(commands.Cog):
             "true_love_gifts": leaders[0][1] if leaders else 0,
         }
 
-    @app_commands.command(name="counting_gifts", description="Show who has collected the most Christmas gifts")
+    @app_commands.command(name="counting_gifts", description="Show the 12 Days of Counting board: badges and gifts")
     async def counting_gifts(self, interaction: discord.Interaction):
         await interaction.response.defer()
-        await interaction.followup.send(embed=await self._season_board())
+        await interaction.followup.send(view=await self._event_view(),
+                                        allowed_mentions=discord.AllowedMentions.none())
+
+    @app_commands.command(name="counting_me", description="Your Silly Goose rank, progress and 12 Days badges")
+    async def counting_me(self, interaction: discord.Interaction):
+        await interaction.response.send_message(view=self._card_view(interaction.user), ephemeral=True)
 
     @app_commands.command(name="counting_new", description="Start a new counting game")        
     @app_commands.default_permissions(administrator=True)
@@ -558,11 +529,8 @@ class CountingGame(commands.Cog):
     async def counting_leaderboard(self, interaction: discord.Interaction):
         """Display the leaderboard."""
         await interaction.response.defer()
-        leaderboard = await self._show_leaderboard(interaction.channel)
-        await interaction.followup.send(
-            content="" if isinstance(leaderboard, discord.Embed) else leaderboard,
-            embed=leaderboard if isinstance(leaderboard, discord.Embed) else None
-        )
+        await interaction.followup.send(view=await self._alltime_view(),
+                                        allowed_mentions=discord.AllowedMentions.none())
 
 async def setup(bot):
     cfg = Config.load()

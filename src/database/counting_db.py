@@ -96,12 +96,29 @@ class CountingDatabase(BaseDatabase):
             (limit,),
         ) or []
 
-    def season_totals(self):
-        """(gifts given, rounds won) across the whole event."""
-        results = self._execute(
-            "SELECT COALESCE(SUM(qty), 0), COALESCE(SUM(kind = 'win'), 0) FROM xmas_gifts"
-        )
-        return tuple(results[0]) if results else (0, 0)
+    def badges(self):
+        """{user_id: set of event days they won a gift on}: the 12 Days badges."""
+        found = {}
+        for user_id, day in self._execute("SELECT DISTINCT user_id, day FROM xmas_gifts") or []:
+            found.setdefault(user_id, set()).add(day)
+        return found
+
+    def has_badge(self, user_id, day):
+        return bool(self._execute(
+            "SELECT 1 FROM xmas_gifts WHERE user_id = ? AND day = ? LIMIT 1", (user_id, day)))
+
+    def player_score(self, user_id):
+        """(all-time wins, streak, rank on the all-time board, players on it)."""
+        row = self._execute(
+            "SELECT wins, win_streak FROM counting_game_scores WHERE user_id = ?", (user_id,))
+        wins, streak = tuple(row[0]) if row else (0, 0)
+        above = self._execute(
+            "SELECT COUNT(*) FROM counting_game_scores WHERE wins > ?", (wins,))[0][0]
+        players = self._execute("SELECT COUNT(*) FROM counting_game_scores")[0][0]
+        return wins, streak, above + 1, players
+
+    def total_wins(self):
+        return self._execute("SELECT COALESCE(SUM(wins), 0) FROM counting_game_scores")[0][0]
 
     def gift_total(self, user_id):
         results = self._execute(

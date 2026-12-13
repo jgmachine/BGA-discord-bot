@@ -352,6 +352,16 @@ def festive_streak(streak, name):
     return ""
 
 
+def badge_row(days):
+    """The emoji badges for the days someone won on, in day order."""
+    return "".join(DAYS[d].emoji for d in sorted(days) if d in DAYS)
+
+
+def badge_card(days):
+    """All twelve slots: the badge where won, a blank where not (yet)."""
+    return " ".join(DAYS[d].emoji if d in days else "▫️" for d in range(1, EVENT_DAYS + 1))
+
+
 def gifts_so_far(total):
     return f"{total} gift{'s' if total != 1 else ''} so far"
 
