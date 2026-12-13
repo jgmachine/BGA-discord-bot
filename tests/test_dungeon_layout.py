@@ -31,12 +31,15 @@ def crowded_room(seed):
         p = ch.new_player(CONTENT, uid, "Ꮇ" * 32, "workshop-hammer", 1e9)
         d.store.save_player(p)
         d.exp.members.append(uid)
-        d.exp.last_acted[str(uid)] = d.exp.tick
+        seen = 1e9 - rng.random() * 3600  # some here now, some resting
+        d.exp.last_seen[str(uid)] = seen
+        d.exp.room.seen[str(uid)] = seen
+    if rng.random() < .5 and d.exp.members:
+        d.exp.guard = {"uid": d.exp.members[0], "until": 1e9 + 300}
     d.exp.feed += ["x" * 180] * 10
-    d.exp.acted_since_tick = rng.random() < .5
-    d.exp.last_tick_at = 1e9
     if rng.random() < .2:
-        d.exp.status = rng.choice(["victory", "wiped", "abandoned"])
+        d.exp.status = rng.choice(["victory", "abandoned"])
+        d.exp.next_at = 1e9 + 180
     return d
 
 

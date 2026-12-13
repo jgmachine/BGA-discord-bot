@@ -1,5 +1,5 @@
-"""Discord layer for The Workshop Below: the shared expedition message, buttons,
-character panels and the round loop. The game rules live in engine/."""
+"""Discord layer for The Workshop Below: the shared room message, private turn panels,
+character panels and the housekeeping loop. The game rules live in engine/."""
 import asyncio
 import logging
 import time
@@ -14,11 +14,13 @@ from src.config import Config
 from . import render
 from .db import DungeonDatabase, SqliteStore
 from .engine import characters as ch
+from .engine import expedition as ex
 from .engine.content import load_content, validate
-from .engine.expedition import Dungeon
+from .engine.expedition import Dungeon, Result
 
 logger = logging.getLogger("dungeon")
 NO_PINGS = discord.AllowedMentions.none()
+BUMP_COOLDOWN = 20   # seconds between moving the room message back to the bottom
 LAYOUT_FORMAT = "v2"  # Discord's Components V2 layout
 STAT_BUTTONS = (("might", "💪"), ("agility", "🏃"), ("wits", "🧠"), ("vitality", "❤️"))
 
@@ -36,7 +38,9 @@ class DungeonCog(commands.Cog):
         self.dungeon = Dungeon(self.content, SqliteStore(self.db))
         self.lock = asyncio.Lock()
         self.message = None  # the current expedition message
-        self.summary = None  # (serial, one-line summary, has art) of the room on that message
+        self.buried = False  # other messages have been posted below it since it was sent
+        self.last_bump = 0.0
+        self.snapshot = None  # who's here and what's in effect, to refresh the message as that changes
         self._state = {}     # dungeon_state values cached in memory, so the 2s loop doesn't hit the DB
 
     def state(self, key):
@@ -58,13 +62,17 @@ class DungeonCog(commands.Cog):
     @tasks.loop(seconds=2)
     async def loop(self):
         try:
+            now = time.time()
             async with self.lock:
-                if self.dungeon.exp is None:
-                    self.dungeon.start_expedition(time.time())
-                self.dungeon.tick(time.time())
+                d = self.dungeon
+                d.tick(now)
+                snap = self.presence_snapshot(now)
+                if snap != self.snapshot:
+                    self.snapshot = snap
+                    d.dirty = True
             await self.post_opening()
+            await self.post_notices()  # before the room message, so a new room lands below them
             await self.sync_message()
-            await self.post_notices()
         except Exception:
             logger.exception("Dungeon loop failed")
 
@@ -75,11 +83,25 @@ class DungeonCog(commands.Cog):
     def channel(self):
         return self.bot.get_channel(self.channel_id)
 
+    def presence_snapshot(self, now):
+        d = self.dungeon
+        if d.exp is None or not d.exp.active:
+            return None
+        tuned = sum(1 for t in d.exp.room.seen.values() if now - t < ex.HARMONY_SECONDS)
+        return (tuple(d.present_ids(now)), bool(d.guard_info(now)), tuned)
+
+    @commands.Cog.listener()
+    async def on_message(self, message):
+        """Anything posted below the room message pushes it up; the next update brings it back down."""
+        if message.channel.id == self.channel_id and (self.message is None or message.id != self.message.id):
+            self.buried = True
+
     async def sync_message(self):
         d = self.dungeon
         channel = self.channel()
         if channel is None or d.exp is None:
             return
+        now = time.time()
         serial = str(d.exp.serial)
         message_id = self.state("message_id")
         # Messages from before the new layout are embeds, which can't be edited into it: replace those.
@@ -93,26 +115,32 @@ class DungeonCog(commands.Cog):
             except discord.NotFound:
                 logger.info("Dungeon message was deleted; posting a new one")
                 same_room = False
+        bump = same_room and self.buried and now - self.last_bump >= BUMP_COOLDOWN
         async with self.lock:
-            attached = {a.filename.rsplit(".", 1)[0] for a in self.message.attachments} if same_room else None
-            view = render.room_layout(d, time.time(), attached)
-            files = [] if same_room else render.room_files(d)
-            summary = (serial, render.room_summary(d), bool(render.gallery_art(d)))
+            keep = same_room and not bump
+            attached = {a.filename.rsplit(".", 1)[0] for a in self.message.attachments} if keep else None
+            view = render.room_layout(d, now, attached)
+            files = [] if keep else render.room_files(d)
             d.dirty = False
-        if same_room:
+        if keep:
             try:
                 await self.message.edit(view=view)
-                self.summary = summary
                 return
             except discord.NotFound:
                 logger.info("Dungeon message was deleted; posting a new one")
                 async with self.lock:
-                    view = render.room_layout(d, time.time())
+                    view = render.room_layout(d, now)
                     files = render.room_files(d)
+        elif bump:
+            try:  # chat pushed the battle up: bring it back to the bottom
+                await self.message.delete()
+            except discord.HTTPException:
+                pass
+            self.last_bump = now
         elif message_id:
             await self.retire(channel, message_id, current)
         self.message = await channel.send(view=view, files=files, allowed_mentions=NO_PINGS)
-        self.summary = summary
+        self.buried = False
         self.set_state("message_id", str(self.message.id))
         self.set_state("message_serial", serial)
         self.set_state("message_format", LAYOUT_FORMAT)
@@ -126,10 +154,11 @@ class DungeonCog(commands.Cog):
             if not current:
                 await old.edit(view=None)
                 return
-            text, has_art = (self.summary[1], self.summary[2]) if self.summary \
-                else ("*The party moved on.*", False)
+            serial = self.state("message_serial")
+            text = self.dungeon.summary_for(int(serial)) if serial else None
             keep = [a for a in old.attachments if a.filename == "room.webp"]
-            await old.edit(view=render.summary_layout(text, has_art and bool(keep)), attachments=keep)
+            await old.edit(view=render.summary_layout(text or "*The party moved on.*", bool(keep)),
+                           attachments=keep)
         except discord.HTTPException:
             logger.exception("Couldn't retire the previous dungeon message")
 
@@ -169,37 +198,36 @@ class DungeonCog(commands.Cog):
                                                         ephemeral=True)
 
     async def handle(self, interaction, cid):
+        """Public buttons ("dgn:a:...") open your private turn panel; panel buttons
+        ("dgn:p:...") update it in place."""
         user = interaction.user
         now = time.time()
         d = self.dungeon
         if cid == "dgn:me":
             await self.open_panel(interaction)
             return
+        in_panel = cid.startswith(("dgn:p:", "dgn:pu:")) or cid == "dgn:pleave"
         async with self.lock:
-            if cid.startswith("dgn:a:"):
-                result = d.act(user.id, user.display_name, cid[len("dgn:a:"):], now)
+            if cid.startswith(("dgn:a:", "dgn:p:")):
+                result = d.act(user.id, user.display_name, cid.split(":", 2)[2], now)
             elif cid == "dgn:s":  # the "more to deal with" dropdown
                 result = d.act(user.id, user.display_name, interaction.data["values"][0], now)
-            elif cid == "dgn:leave":
+            elif cid.startswith("dgn:pu:"):
+                result = d.use_item(user.id, int(cid[len("dgn:pu:"):]), now)
+            elif cid in ("dgn:leave", "dgn:pleave"):
                 result = d.leave(user.id, now)
-            elif cid == "dgn:onward":
-                result = d.onward(user.id, now)
-            elif cid == "dgn:new":
-                if d.exp and d.exp.active:
-                    result = None
-                else:
-                    d.start_expedition(now)
-                    result = type("R", (), {"ok": True, "message": "", "needs_character": False})()
+            elif cid in ("dgn:onward", "dgn:new"):  # buttons on messages from older versions
+                result = Result(False, "Rooms open by themselves now, and new expeditions start on their own.")
             else:
                 return
-        if result is None:
-            await interaction.response.send_message("An expedition is already underway.", ephemeral=True)
-        elif result.needs_character:
+            player = d.player(user.id)
+            view = render.turn_panel(d, player, result.message, now) if player else None
+        if result.needs_character or view is None:
             await self.open_panel(interaction)
-        elif result.ok and cid != "dgn:leave":
-            await interaction.response.defer()
+        elif in_panel:
+            await interaction.response.edit_message(view=view)
         else:
-            await interaction.response.send_message(result.message, ephemeral=True)
+            await interaction.response.send_message(view=view, ephemeral=True)
 
     # --- character panel -------------------------------------------------------
     async def open_panel(self, interaction, note=None):
