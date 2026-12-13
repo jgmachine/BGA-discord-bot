@@ -8,6 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from src import announcements
 from src.config import Config
 
 from . import render
@@ -71,6 +72,7 @@ class DungeonCog(commands.Cog):
                 if self.dungeon.exp is None:
                     self.dungeon.start_expedition(time.time())
                 self.dungeon.tick(time.time())
+            await self.post_opening()
             await self.sync_message()
             await self.post_notices()
         except Exception:
@@ -115,6 +117,20 @@ class DungeonCog(commands.Cog):
         self.message = await channel.send(embed=embed, files=files, view=view, allowed_mentions=NO_PINGS)
         self.db.set_state("message_id", str(self.message.id))
         self.db.set_state("message_serial", serial)
+
+    async def post_opening(self):
+        """The one-time "the dungeon is open" post, ahead of the first expedition message.
+        Production only, and claimed before sending so it can never post twice."""
+        channel = self.channel()
+        if channel is None or self.db.get_state("opening_posted") or not announcements.should_announce():
+            return
+        self.db.set_state("opening_posted", str(int(time.time())))
+        embed, files = render.opening_embed(self.content)
+        try:
+            await channel.send(embed=embed, files=files, allowed_mentions=NO_PINGS)
+            logger.info("🕯️ Posted the dungeon opening announcement")
+        except discord.HTTPException:
+            logger.exception("Dungeon opening announcement failed (not retried)")
 
     async def post_notices(self):
         channel = self.channel()

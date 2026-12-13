@@ -174,6 +174,40 @@ def character_embed(d, player, now, note=None):
     return embed
 
 
+def opening_embed(content):
+    """(embed, files) for the one-time announcement that the dungeon is open."""
+    lines = [
+        "Beneath the North Pole, the Toy Workshop has gone quiet. Too quiet. The toys "
+        "are still being made. Nobody is making them.",
+        "",
+        "**The Workshop Below is open.** It's a dungeon crawler you play together, right "
+        "here, with buttons. No cap on how many can join.",
+        "",
+        "**How it works**",
+        "⚔️ **Jump in any time.** Pick an action on the expedition message below to join. "
+        "The first time, you'll choose a starting weapon.",
+        "⏳ **One action per round.** The round ends when everyone has acted (or after 90 "
+        "seconds), then the monsters strike back. Watching is safe; acting makes you a target.",
+        "🎒 **No classes.** Your gear and stats decide how you fight. Shields guard, lanterns "
+        "spot traps, flasks heal. Level up, find loot, equip it with 🎒 Character or `/dungeon`.",
+        "🔥 **Warmth:** each room costs 1. It comes back over time, or with hot cocoa.",
+        "🏠 **Head back to town to bank your loot.** Fall in the dungeon and you wake up in the "
+        "infirmary, keeping your gear but losing what's in your bag.",
+        "",
+        "Three floors of the Toy Workshop await, and something enormous stands guard at the "
+        "bottom. More of the dungeon opens over the holidays.",
+    ]
+    embed = discord.Embed(title="🕯️ The Workshop Below is open", description="\n".join(lines),
+                          color=0xB3261E)
+    files = []
+    path = art_path(content.zones["toy-workshop"]["art"])
+    if path:
+        files.append(discord.File(path, filename="opening.webp"))
+        embed.set_image(url="attachment://opening.webp")
+    embed.set_footer(text="Merry Christmas. Mind the nutcracker.")
+    return embed, files
+
+
 def starter_embed(content):
     lines = ["Welcome to **The Workshop Below**. Something went wrong beneath the North Pole.",
              "", "There are no classes: your gear and stats decide how you fight. Pick a starting weapon:", ""]
