@@ -1,0 +1,336 @@
+"""The 12 Days of Christmas counting event: Dec 13–24, 2026 (Pacific time).
+
+Every day has its own rule. At the start of each day the bot posts that day's
+verse once and starts a fresh round with the day's rules. Whoever hits a hidden
+number wins that day's gift (N of them on day N). Christmas morning, the bot
+posts a recap verse built from the event's stats.
+"""
+import random
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+TZ = ZoneInfo("America/Los_Angeles")
+EVENT_START = date(2026, 12, 13)
+EVENT_DAYS = 12
+# The festive look (scoreboard, reactions, HO-nk) lasts through New Year's Day.
+SEASON_END = date(2027, 1, 1)
+
+CORRECT_REACTIONS = ("🎄", "🎁")
+WRONG_REACTION = "🪨"
+WIN_SHOUT = "🦢 **HO-nk Ho-nk HO-nk!** We have a winner!"
+
+
+@dataclass(frozen=True)
+class DayRules:
+    ordinal: str
+    gift_line: str     # verse wording: "two turtle doves"
+    gift_name: str     # plural noun for totals: "turtle doves"
+    emoji: str
+    rule: str          # one-line rule shown in the morning post
+    targets: int = 1   # hidden numbers per round
+    step: int = 1      # +1 counts up from 0, -1 counts down from max, +2 leaps by twos
+    target_multiple: int = 1  # hidden numbers are multiples of this
+    bonus_pear: bool = False  # day 1: an extra hidden number worth one partridge
+    hints: bool = False       # day 4: warm/cold hint at every multiple of 10
+    emoji_rule: tuple = ()    # (multiple, emoji) the message must include
+    french_multiple: int = 0  # day 3: these multiples must be typed in French
+    others_between: int = 1   # people who must count before you can again
+
+
+DAYS = {
+    1: DayRules("first", "a partridge in a pear tree", "partridges", "🍐",
+                "🍐 A secret **pear tree** number hides in every round too: hit it for a "
+                "bonus partridge!", bonus_pear=True),
+    2: DayRules("second", "two turtle doves", "turtle doves", "🕊️",
+                "🕊️ **Two hidden numbers** every round, so two winners!", targets=2),
+    3: DayRules("third", "three French hens", "French hens", "🐔",
+                "🐔 **Multiples of 3 must be typed in French**: *zéro, trois, six, neuf…* "
+                "(other numbers as usual).", french_multiple=3),
+    4: DayRules("fourth", "four calling birds", "calling birds", "🐦",
+                "🐦 At every multiple of 10, the **birds call out** whether the hidden "
+                "number is near.", hints=True),
+    5: DayRules("fifth", "five golden rings", "golden rings", "💍",
+                "💍 **Multiples of 5 need a golden ring**: type `15 💍`, not `15`.",
+                emoji_rule=(5, "💍")),
+    6: DayRules("sixth", "six geese a-laying", "geese", "🪿",
+                "🪿 **GOOSE DAY!** Six hidden numbers every round: six Silly Geese up for "
+                "grabs!", targets=6),
+    7: DayRules("seventh", "seven swans a-swimming", "swans", "🦢",
+                "🦢 **Swim upstream!** Count **down** from the top today.", step=-1),
+    8: DayRules("eighth", "eight maids a-milking", "maids a-milking", "🥛",
+                "🥛 The hidden number is **always a multiple of 8**. Every 8 is a nail-biter!",
+                target_multiple=8),
+    9: DayRules("ninth", "nine ladies dancing", "ladies dancing", "💃",
+                "💃 **Take turns on the dance floor**: after you count, **two other "
+                "people** must count before you can again.", others_between=2),
+    10: DayRules("tenth", "ten lords a-leaping", "lords a-leaping", "🐸",
+                 "🐸 **Leap by twos**: 0, 2, 4, 6…", step=2, target_multiple=2),
+    11: DayRules("eleventh", "eleven pipers piping", "pipers piping", "🎶",
+                 "🎶 **Multiples of 11 need a pipe tune**: type `22 🎶`, not `22`.",
+                 emoji_rule=(11, "🎶")),
+    12: DayRules("twelfth", "twelve drummers drumming", "drummers drumming", "🥁",
+                 "🥁 **The grand finale:** twelve hidden numbers every round!", targets=12),
+}
+
+NORMAL_RULES = DayRules("", "", "", "", "")
+
+
+def today(now=None):
+    """The current date in Pacific time."""
+    return (now or datetime.now(TZ)).astimezone(TZ).date()
+
+
+def day_number(now=None):
+    """1–12 during the event, else None."""
+    n = (today(now) - EVENT_START).days + 1
+    return n if 1 <= n <= EVENT_DAYS else None
+
+
+def event_over(now=None):
+    return today(now) > EVENT_START + timedelta(days=EVENT_DAYS - 1)
+
+
+def in_season(now=None):
+    """True from Day 1 through Jan 1: the festive scoreboard and reactions."""
+    return EVENT_START <= today(now) <= SEASON_END
+
+
+def rules_for(day):
+    return DAYS.get(day, NORMAL_RULES) if day else NORMAL_RULES
+
+
+# --- rounds --------------------------------------------------------------
+
+@dataclass
+class Round:
+    """One counting round's rules and hidden numbers (stored as JSON)."""
+    day: int = 0
+    targets: list = field(default_factory=list)
+    pear: int = None
+    recent: list = field(default_factory=list)  # latest counters, newest last
+
+    @property
+    def rules(self):
+        return rules_for(self.day)
+
+
+def start_value(rules, target_max):
+    return target_max if rules.step < 0 else 0
+
+
+def reachable(rules, target_max):
+    """Every number a round with these rules passes through."""
+    start = start_value(rules, target_max)
+    end = 0 if rules.step < 0 else target_max
+    return list(range(start, end + (-1 if rules.step < 0 else 1), rules.step))
+
+
+def new_round(day, target_max, rng=random):
+    rules = rules_for(day)
+    # The opening number is never hidden: that would be a free win.
+    pool = [n for n in reachable(rules, target_max)[1:] if n % rules.target_multiple == 0]
+    count = min(rules.targets, len(pool))
+    targets = sorted(rng.sample(pool, count))
+    pear = None
+    if rules.bonus_pear:
+        rest = [n for n in pool if n not in targets]
+        pear = rng.choice(rest) if rest else None
+    return Round(day=day or 0, targets=targets, pear=pear, recent=[])
+
+
+# --- parsing a count -----------------------------------------------------
+
+_UNITS = ["zero", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf",
+          "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize",
+          "dix sept", "dix huit", "dix neuf"]
+_TENS = {20: "vingt", 30: "trente", 40: "quarante", 50: "cinquante", 60: "soixante"}
+
+
+def _french(n):
+    """French words for 0–100, accents and hyphens dropped (as normalized)."""
+    if n < 20:
+        return [_UNITS[n]]
+    if n == 100:
+        return ["cent"]
+    if n < 70:
+        tens, unit = divmod(n, 10)
+        base = _TENS[tens * 10]
+        if unit == 0:
+            return [base]
+        if unit == 1:
+            return [f"{base} et un", f"{base} un"]
+        return [f"{base} {_UNITS[unit]}"]
+    if n < 80:  # soixante-dix … soixante-dix-neuf, or Swiss/Belgian septante
+        rest = n - 60
+        forms = ["soixante et onze", "soixante onze"] if rest == 11 else [
+            f"soixante {_UNITS[rest]}"]
+        return forms + _regional(("septante",), n - 70)
+    rest = n - 80  # quatre-vingts … quatre-vingt-dix-neuf
+    forms = ["quatre vingts", "quatre vingt"] if rest == 0 else [f"quatre vingt {_UNITS[rest]}"]
+    if n < 90:
+        return forms + _regional(("huitante", "octante"), n - 80)
+    return forms + _regional(("nonante",), n - 90)
+
+
+def _regional(words, unit):
+    """Swiss/Belgian forms like septante-deux, nonante et un."""
+    forms = []
+    for word in words:
+        if unit == 0:
+            forms.append(word)
+        elif unit == 1:
+            forms += [f"{word} et un", f"{word} un"]
+        else:
+            forms.append(f"{word} {_UNITS[unit]}")
+    return forms
+
+
+FRENCH_NUMBERS = {form: n for n in range(101) for form in _french(n)}
+
+
+def normalize_words(text):
+    text = unicodedata.normalize("NFKD", text.lower())
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = re.sub(r"[-'’.,!]", " ", text)
+    return " ".join(text.split())
+
+
+_NUMBER_MSG = re.compile(r"^\s*(\d+)\s*(.*?)\s*$", re.DOTALL)
+
+
+def parse_count(content):
+    """What a message counts as: (number, extra text, typed_in_french) or None for chat."""
+    match = _NUMBER_MSG.match(content)
+    if match:
+        return int(match.group(1)), match.group(2), False
+    words = normalize_words(content)
+    if words in FRENCH_NUMBERS:
+        return FRENCH_NUMBERS[words], "", True
+    return None
+
+
+def rule_problem(rules, number, extra, in_french):
+    """Why a correct number breaks today's rule, or None if it's fine.
+
+    0, where every round starts, is exempt.
+    """
+    if number == 0:
+        return None
+    if rules.french_multiple and number % rules.french_multiple == 0 and not in_french:
+        words = _french(number)[0]
+        return f"🐔 Multiples of 3 must be in French today! Try **{words}**."
+    if rules.emoji_rule:
+        multiple, emoji = rules.emoji_rule
+        if number % multiple == 0 and emoji not in extra:
+            return f"{emoji} Multiples of {multiple} need a {emoji} today! Try `{number} {emoji}`."
+    return None
+
+
+def bird_hint(number, targets):
+    """Day 4 call at multiples of 10: how near the closest hidden number is."""
+    if not targets or number % 10 != 0:
+        return None
+    distance = min(abs(t - number) for t in targets)
+    if distance <= 5:
+        return "🐦🔥 The birds are SCREECHING. A hidden number is very close!"
+    if distance <= 15:
+        return "🐦 The birds are chirping… it's getting warmer."
+    return "🐦❄️ The birds are quiet. Nothing nearby."
+
+
+# --- posts ---------------------------------------------------------------
+
+def gift_total_name(day, qty):
+    return f"{qty} {DAYS[day].gift_name}" if qty != 1 else DAYS[day].gift_line
+
+
+def sung_verse(day):
+    """The cumulative verse for a day, one gift per line, as the song goes."""
+    lines = [f"🎶 *On the {DAYS[day].ordinal} day of Christmas, my true love gave to me:*"]
+    for d in range(day, 0, -1):
+        gift = DAYS[d].gift_line
+        if d == 1 and day > 1:
+            gift = f"and {gift}"
+        lines.append(f"{DAYS[d].emoji} *{gift[0].upper() + gift[1:]}*")
+    return "\n".join(lines)
+
+
+def verse_text(day, target_max, gift_leaders):
+    """The morning post for a day. gift_leaders: [(mention, gifts)] best first."""
+    rules = DAYS[day]
+    start = start_value(rules, target_max)
+    parts = [
+        f"🎄 **12 Days of Counting: Day {day} of 12!** 🎄",
+        "",
+        sung_verse(day),
+        "",
+        f"📜 **Today's rule:** {rules.rule}",
+        f"🎁 Hit a hidden number to win **{rules.gift_line}** "
+        f"({day} gift{'s' if day > 1 else ''}).",
+        f"🔔 New round: start counting at `{start}`!",
+    ]
+    if gift_leaders:
+        board = ", ".join(f"{m} ({g})" for m, g in gift_leaders[:3])
+        parts += ["", f"🏆 Most gifts so far: {board}"]
+    return "\n".join(parts)
+
+
+def recap_text(stats):
+    """Christmas morning verse from the event's stats.
+
+    stats: wins, mistakes, counted, top_counter (mention or None),
+    top_counter_count, true_love (mention or None), true_love_gifts.
+    """
+    lines = ["🎄 **On the twelve days of counting, the channel gave to me:**"]
+    if stats.get("top_counter"):
+        lines.append(f"🔢 **{stats['top_counter_count']} numbers** from {stats['top_counter']},")
+    lines += [
+        f"🪿 **{stats['wins']} Silly Geese** a-honking,",
+        f"🪨 **{stats['mistakes']} lumps of coal**,",
+        f"🎄 **{stats['counted']} numbers counted**,",
+    ]
+    if stats.get("true_love"):
+        lines.append(f"💝 and my **True Love: {stats['true_love']}**, with "
+                     f"**{stats['true_love_gifts']} gifts!**")
+    lines += ["", "Merry Christmas, everyone! 🎅"]
+    return "\n".join(lines)
+
+
+# --- festive scoreboard ----------------------------------------------------
+
+FESTIVE_RANKS = [  # (wins needed, title); colors alternate red and green
+    (100, "🎅 Santa's Head Goose"),
+    (50, "🦌 Reindeer Royal Goose"),
+    (25, "🧝 Elf Veteran Goose"),
+    (10, "⛄ Snow Goose"),
+    (0, "❄️ Little Snowflake"),
+]
+
+
+def festive_title(plain_title):
+    """Swap a regular rank title for its festive version (same thresholds)."""
+    order = ["🔱 Legendary Goose", "👑 Royal Goose", "⚔️ Veteran Goose",
+             "🎖️ Elite Goose", "🥚 Gosling"]
+    return FESTIVE_RANKS[order.index(plain_title)][1] if plain_title in order else plain_title
+
+
+def festive_bar(progress, length=10):
+    filled = int(length * (progress / 100))
+    return "🎁" * filled + "▫️" * (length - filled)
+
+
+def festive_streak(streak, name):
+    if streak == 2:
+        return f"🔔 {name} is jingling all the way!"
+    if streak == 3:
+        return f"🔥 {name} is roasting on an open fire!"
+    if streak > 3:
+        return f"🔥 {name}'s chestnuts are roasting: {streak} wins in a row!"
+    return ""
+
+
+def gifts_so_far(total):
+    return f"{total} gift{'s' if total != 1 else ''} so far"
