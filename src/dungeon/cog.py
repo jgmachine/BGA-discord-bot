@@ -57,6 +57,16 @@ class DungeonCog(commands.Cog):
         self.dungeon = Dungeon(self.content, SqliteStore(self.db))
         self.lock = asyncio.Lock()
         self.message = None  # the current expedition message
+        self._state = {}     # dungeon_state values cached in memory, so the 2s loop doesn't hit the DB
+
+    def state(self, key):
+        if key not in self._state:
+            self._state[key] = self.db.get_state(key)
+        return self._state[key]
+
+    def set_state(self, key, value):
+        self._state[key] = value
+        self.db.set_state(key, value)
 
     async def cog_load(self):
         self.loop.start()
@@ -91,8 +101,8 @@ class DungeonCog(commands.Cog):
         if channel is None or d.exp is None:
             return
         serial = str(d.exp.serial)
-        message_id = self.db.get_state("message_id")
-        same_room = message_id and self.db.get_state("message_serial") == serial
+        message_id = self.state("message_id")
+        same_room = message_id and self.state("message_serial") == serial
         if same_room and not d.dirty:
             return
         async with self.lock:
@@ -115,16 +125,16 @@ class DungeonCog(commands.Cog):
             except discord.HTTPException:
                 pass
         self.message = await channel.send(embed=embed, files=files, view=view, allowed_mentions=NO_PINGS)
-        self.db.set_state("message_id", str(self.message.id))
-        self.db.set_state("message_serial", serial)
+        self.set_state("message_id", str(self.message.id))
+        self.set_state("message_serial", serial)
 
     async def post_opening(self):
         """The one-time "the dungeon is open" post, ahead of the first expedition message.
         Production only, and claimed before sending so it can never post twice."""
         channel = self.channel()
-        if channel is None or self.db.get_state("opening_posted") or not announcements.should_announce():
+        if channel is None or self.state("opening_posted") or not announcements.should_announce():
             return
-        self.db.set_state("opening_posted", str(int(time.time())))
+        self.set_state("opening_posted", str(int(time.time())))
         embed, files = render.opening_embed(self.content)
         try:
             await channel.send(embed=embed, files=files, allowed_mentions=NO_PINGS)
