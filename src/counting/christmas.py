@@ -5,11 +5,13 @@ verse once and starts a fresh round with the day's rules. Whoever hits a hidden
 number wins that day's gift (N of them on day N). Christmas morning, the bot
 posts a recap verse built from the event's stats.
 """
+import json
 import random
 import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("America/Los_Angeles")
@@ -352,3 +354,19 @@ def festive_streak(streak, name):
 
 def gifts_so_far(total):
     return f"{total} gift{'s' if total != 1 else ''} so far"
+
+
+# --- winner GIFs -----------------------------------------------------------
+
+GIFS_FILE = Path(__file__).parent.parent / "gifs" / "christmas-gifs.json"
+
+
+def winner_gif(day, rng=random):
+    """A festive winner GIF: the day's gift, a Christmas goose or a movie classic."""
+    gifs = json.loads(GIFS_FILE.read_text())
+    day_gifs = gifs["days"].get(str(day), []) if day else []
+    pools = [(gifs["movies"], 35), (gifs["geese"], 25)]
+    if day_gifs:
+        pools.append((day_gifs, 40))
+    pool = rng.choices([p for p, _ in pools], weights=[w for _, w in pools])[0]
+    return rng.choice(pool)
