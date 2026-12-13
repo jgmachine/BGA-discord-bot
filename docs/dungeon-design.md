@@ -28,32 +28,68 @@ can reskin it.
 Zones unlock as **content drops** ("the next floor has opened…") so the channel
 has moments to look forward to.
 
-## How a session plays
+## How a session plays: built for drop-in, asynchronous play
 
-### The shared expedition (the main mode)
+Most visits are short and alone: someone sees the channel light up, plays for a
+few minutes and leaves. Sometimes, mostly in the evening, a few people overlap.
+The game works for the lone visitor and makes the overlaps feel special, and it
+never makes anyone wait for anyone.
 
-- There is **one expedition at a time** in #the-dungeon, shown as a single
-  message the bot keeps updating: the room's art, its situation, everyone's
-  health, and a short story feed.
-- **Anyone can join or leave at any moment. There's no cap.**
-- **Rooms are scenes with several problems at once.** Example: a Nutcracker
-  Sentry, a locked toy chest and a ticking jack-in-the-box. Each player picks
-  what to work on with buttons: fight a monster, pick the lock, disarm, heal
-  someone, scout ahead.
-- **Play is in rounds, with a timeout.** Each adventurer gets one action per
-  round. The round ends as soon as everyone active has acted, or 90 seconds
-  after its first action, whichever comes first. Then the monsters strike the
-  players who acted, and timed problems advance (the jack-in-the-box gets
-  closer to popping). A solo player never waits: their round resolves at once.
-  Nobody acting means nothing happens, so an empty room is frozen.
-  **Lurking is safe; acting makes you a target.**
-- **"Active"** means you acted this round or last. Someone who wanders off stops
-  holding up the round after one timeout, and is back the moment they click.
-- **Clearing a room:** when every problem is solved or skipped, the bot opens the
-  next room. Each floor has 3–5 rooms, then the stairs.
-- **The expedition ends** when everyone is down, the floor's boss falls, or the
-  floor sits empty for 24 hours. **The next one always starts at floor 1.**
-- **Clearing a room** gives everyone inside a breather (+25% of max HP).
+**Principles**
+
+1. **Nothing happens to you while you're away.** Time only moves when someone
+   acts, and only the person acting takes risks.
+2. **Every click is a whole turn.** You act and the room answers at once.
+3. **Cooperation lasts in real time**, not in a shared 90-second window.
+4. **Overlapping is a bonus, never a requirement.**
+5. **Risk is personal push-your-luck:** "8 HP and a rare in my bag. One more swing?"
+
+### The shared front line
+
+- There is **one expedition at a time**. Each room is a message in the dungeon
+  channel showing its art, its problems with their buttons, who's here now,
+  what's in effect and the story feed.
+- **Everyone's work adds up.** Monsters have one shared health pool; hits from
+  people an hour apart all count. When a room is cleared, **the next room opens
+  by itself**, and the old room's message shrinks to a one-line summary.
+- **Your private panel:** any button on the room message opens your own panel
+  (only you see it) with what just happened to you, your HP, and your moves.
+  Clicking there updates the same panel.
+- **The room message stays at the bottom.** If chat pushes it up, the next
+  update moves it back down (at most every 20 seconds).
+
+### A turn
+
+- **Attack:** you hit, and the monster you hit strikes back at once.
+- **Other actions** (pick a lock, disarm, wrangle, guard, patch up): there's a
+  50% chance some monster strikes back.
+- **Traps** have a 30% chance to catch whoever acts, until someone disarms them.
+- **Hazards count actions, not minutes.** The Jack-in-the-Box goes off after so
+  many actions in the room, on whoever is acting and anyone nearby (acted in the
+  last 2 minutes).
+
+### Teamwork over time
+
+- **🛡️ Guard** raises a shield wall for 10 minutes that soaks part of every hit
+  anyone in the room takes. It can't take its owner below 1 HP.
+- **🩹 Patch up** heals whoever is most hurt, even someone who's away: they get
+  "Adam left you a bandage" on their next visit.
+- **🎶 In harmony:** people acting in the same room within 10 minutes of each
+  other get +15% damage and progress per other person (up to 4).
+- **Aura gear** helps everyone who's here now (acted in the last 15 minutes).
+- **Rewards while you're away:** everyone who helped with a room gets their
+  share when it's cleared, even after going home (into their stash), with a
+  "while you were away" note on their next visit.
+
+### Health, death and endings
+
+- **HP rests back over time**, in the dungeon or out: empty to full in an hour.
+- **Falling is personal:** you lose your bag (not consumables) and carried coins,
+  and wake in the infirmary. The expedition carries on for everyone else.
+- **Victory:** the boss falls, everyone inside is carried home with a bonus, and
+  **the next expedition opens after a 3-minute countdown**, starting at floor 1.
+- **Abandoned:** after 48 hours with no actions, everyone inside is carried home
+  with their loot, and the next expedition counts down the same way.
 
 ### Solo runs (later)
 
@@ -62,21 +98,20 @@ to grind gear between busy group nights, and they cost Warmth.
 
 ## Scaling with no cap
 
-Difficulty scales on **active players** (anyone who acted this round or last),
-not on who has joined.
-
-- **Monster HP** × `active ^ 0.6`. With 2 players that's ×1.5, with 5 it's ×2.6,
-  and with 10 it's ×4. Crowds feel strong rather than punished.
-- **Extra problems:** +1 problem per 4 active players (another monster, a trap, a
-  fire spreading through the wrapping paper).
-- **Monster damage** is split across the players it targets, so crowds soak it
-  up and a lone adventurer feels the danger.
+- **Monster health** in a new room scales with the square root of how many
+  different people played in the last 6 hours. A busy server progresses at a
+  similar pace to a quiet one; a lone visitor faces normal monsters.
+- **Rookie's luck:** a newcomer below a floor's level fights as if they were
+  closer to it (+1 damage and +8 HP per level of difference), so anyone can help.
 - **Veterans keep full power but earn less.** Each floor has a level (floor 1:
   1, floor 2: 3, floor 3: 5). Players more than 2 levels above it earn 20% less
-  XP and loot chance per extra level, down to 25%. Carrying newcomers is
-  welcome; farming floor 1 at level 10 isn't worth it.
-- **Personal loot:** everyone who contributed to a room gets their own loot roll.
-  There's nothing to squabble over.
+  XP and loot chance per extra level, down to 25%.
+- **Personal loot:** everyone who contributed to a room gets their own roll.
+
+**Balance, from simulated drop-in play** (bots visiting about 4 times a day for
+6–15 actions, retreating when hurt): 3 players win about every 5 days, 8 players
+about every 2.5 days, 20 players about once a day. Falls run 1–2% of visits for
+these cautious bots; real players who push their luck will fall more.
 
 ## Characters: no classes
 
@@ -200,12 +235,12 @@ The dungeon is cold, and going in wears you out.
 
 ## How it lives in Discord
 
-- **The expedition message is the lobby.** Each room is a new message in the
-  dungeon channel (set with the `DUNGEON_CHANNEL_ID` variable); the previous
-  room's message keeps its story but loses its buttons. Picking any action
-  joins you; the first time, you pick a starting weapon.
-- **Buttons, not typed commands.** Actions are buttons on the expedition message,
-  plus 🎒 Character, 🏠 Back to town and ▶️ Onward. Buttons are routed by
+- **The room message is the lobby.** Each room is a new message in the dungeon
+  channel (set with the `DUNGEON_CHANNEL_ID` variable), built with Discord's
+  Components V2 layout. Picking any action joins you; the first time, you pick
+  a starting weapon.
+- **Buttons, not typed commands.** Each problem has its button beside it, plus
+  Guard, Patch up, 🎒 Character and 🏠 Back to town. Buttons are routed by
   their IDs, so they survive restarts. `/dungeon` opens your character anywhere.
 - **Private results:** each player's action results, inventory, loot and town
   menus are ephemeral (only that player sees them).
@@ -222,7 +257,7 @@ src/dungeon/
               so whole expeditions can be tested offline.
   content/    YAML: monsters, items, bonuses, rooms, events, zones
   art/        pre-rendered WebP images + prompts.json (the locked style)
-  cog.py      the Discord layer: buttons, character panels, the round loop
+  cog.py      the Discord layer: room message, private turn panels, housekeeping loop
   render.py   embeds for the expedition and characters
   db.py       SQLite tables in the bot's existing database
 tools/render_art.py   renders missing art with OpenAI (run locally)
@@ -233,7 +268,7 @@ tools/render_art.py   renders missing art with OpenAI (run locally)
 - `dungeon_players`: one JSON document per player: level, XP, stats, coins,
   Warmth, and every item they own with where it is (equipped, bag or stash)
 - `dungeon_state`: key/value JSON: the current expedition (room, problems,
-  round clock, story feed) and the expedition message's ID
+  who acted when, shield walls, story feed, room history) and the room message's ID
 
 Later phases add `dungeon_graves` (floor, player, message, lootable items).
 
@@ -276,11 +311,12 @@ Later phases add `dungeon_graves` (floor, player, message, lootable items).
 
 ## Open questions
 
-Decided (Dec 12): expeditions restart at floor 1; play is turn-based with a
-timeout; a few aura items help the whole group; veterans keep full power but
-earn less.
+Decided (Dec 12): expeditions restart at floor 1; a few aura items help the
+whole group; veterans keep full power but earn less. Decided (Dec 13): play is
+asynchronous (every click a whole turn, no rounds); rooms advance by themselves;
+a short countdown between expeditions.
 
 1. What happens to Season 1 gear when Season 2 starts? Keep it, retire it to a
    trophy case, or something else?
-2. Is a 90-second round timeout right once real people play? It's one constant
-   (`ROUND_TIMEOUT`).
+2. Is the danger right once real people play? `MONSTER_DAMAGE_SCALE` and
+   `CROWD_EXPONENT` in `engine/expedition.py` are the knobs.

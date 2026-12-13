@@ -2,12 +2,12 @@
 import discord
 
 from .engine import characters as ch
+from .engine import expedition as ex
 from .engine.content import ART_DIR
 
 ZONE_COLORS = {"toy-workshop": 0xB3261E}
 STATUS_TITLES = {
     "victory": "🏆 Expedition #{n} is victorious!",
-    "wiped": "☠️ Expedition #{n} was wiped out",
     "abandoned": "🕸️ Expedition #{n} was abandoned",
 }
 
@@ -44,8 +44,8 @@ def problem_text(d, p):
         outcome = {"lock": "opened", "trap": "disarmed"}.get(p.kind, "went off!" if p.failed else "wrangled")
         return f"~~{p.emoji} {p.name}~~ {outcome}"
     note = {"lock": "optional, better loot",
-            "trap": "hits someone every round"}.get(p.kind) or \
-        f"goes off in **{p.timer}** round{'s' if p.timer != 1 else ''}!"
+            "trap": "may catch whoever acts"}.get(p.kind) or \
+        f"goes off in **{p.timer}** more action{'s' if p.timer != 1 else ''}!"
     return f"{p.emoji} **{p.name}** · {note}\n`{bar(p.done, need, 10)}` {p.done}/{need}"
 
 
@@ -81,9 +81,21 @@ def _button(action, emoji, label, style, disabled=False):
     return discord.ui.Button(label=label, emoji=emoji, style=style, custom_id=action, disabled=disabled)
 
 
+TEXT_LIMIT = 3900   # Discord allows 4000 characters across a V2 message; keep a margin
+
+
 def room_layout(d, now, attached=None):
     """The LayoutView for the current room (or the ended expedition). `attached` is the set
-    of picture names the message already carries, when editing it: only those can be shown."""
+    of picture names the message already carries, when editing it: only those can be shown.
+    A very crowded room is rebuilt more compactly so it always fits Discord's limit."""
+    for feed_lines, party_lines in ((FEED_LINES, MAX_PARTY_LINES), (3, 6), (1, 3)):
+        view = _room_layout(d, now, attached, feed_lines, party_lines)
+        if view.content_length() <= TEXT_LIMIT:
+            break
+    return view
+
+
+def _room_layout(d, now, attached, feed_lines, party_lines):
     exp = d.exp
     content = d.content
     room = d.room_def()
@@ -109,11 +121,11 @@ def room_layout(d, now, attached=None):
                                                for key, _ in (art if exp.active else art[:1])]))
 
     if not exp.active:
-        box.add_item(discord.ui.TextDisplay("\n".join(exp.feed[-FEED_LINES:]) or "…"))
+        box.add_item(discord.ui.TextDisplay("\n".join(exp.feed[-feed_lines:]) or "…"))
         box.add_item(discord.ui.Separator())
-        box.add_item(discord.ui.TextDisplay("Press **🕯️ New expedition** to try again."))
+        opens = f"<t:{int(exp.next_at)}:R>" if exp.next_at > now else "any moment now"
+        box.add_item(discord.ui.TextDisplay(f"🕯️ **The next expedition opens {opens}.**"))
         box.add_item(discord.ui.ActionRow(
-            _button("dgn:new", "🕯️", "New expedition", discord.ButtonStyle.success),
             _button("dgn:me", "🎒", "Character", discord.ButtonStyle.secondary)))
         view.add_item(box)
         return view
@@ -138,33 +150,11 @@ def room_layout(d, now, attached=None):
         box.add_item(discord.ui.TextDisplay("\n".join(problem_text(d, p) for p in done)))
 
     box.add_item(discord.ui.Separator())
-    members = d.members()
-    waiting = set(d.waiting_on())
-    if members:
-        lines = [f"**In the dungeon ({len(members)})**"]
-        for p in members[:MAX_PARTY_LINES]:
-            s = d.stats(p)
-            marks = (" 🛡️" if p.user_id in exp.guards else "") + (" ⏳" if p.user_id in waiting else "")
-            lines.append(f"❤️ **{p.name}** · Lv{p.level} · {max(0, p.hp)}/{s['max_hp']} HP · 🔥{p.warmth}{marks}")
-        if len(members) > MAX_PARTY_LINES:
-            lines.append(f"-# …and {len(members) - MAX_PARTY_LINES} more")
-    else:
-        lines = ["**Nobody's inside.** Pick an action to join the expedition."]
-    lines.append("")
-    if exp.room.cleared:
-        lines.append("✅ **Room cleared!** Press **▶️ Onward** to go deeper, or head back to bank your loot.")
-    elif exp.acted_since_tick:
-        names = ", ".join(f"**{p.name}**" for p in members if p.user_id in waiting)
-        lines.append(f"⏳ **Round {exp.tick + 1}** · waiting on {names or 'nobody'} · "
-                     f"monsters strike <t:{int(d.round_ends_at())}:R>")
-    else:
-        lines.append(f"⏳ **Round {exp.tick + 1}** · the monsters wait for your move.")
-    box.add_item(discord.ui.TextDisplay("\n".join(lines)))
-
+    box.add_item(discord.ui.TextDisplay(party_text(d, now, party_lines)))
     box.add_item(discord.ui.Separator())
-    box.add_item(discord.ui.TextDisplay("-# What's happening\n" + "\n".join(exp.feed[-FEED_LINES:])))
+    box.add_item(discord.ui.TextDisplay("-# What's happening\n" + "\n".join(exp.feed[-feed_lines:])))
 
-    party = {a: (e, label) for a, e, label in d.room_actions() if a in ("guard", "heal")}
+    party = {a for a, _, _ in d.room_actions()}
     row = discord.ui.ActionRow()
     if "guard" in party:
         row.add_item(_button("dgn:a:guard", "🛡️", "Guard", discord.ButtonStyle.secondary))
@@ -172,28 +162,46 @@ def room_layout(d, now, attached=None):
         row.add_item(_button("dgn:a:heal", "🩹", "Patch up", discord.ButtonStyle.secondary))
     row.add_item(_button("dgn:me", "🎒", "Character", discord.ButtonStyle.secondary))
     row.add_item(_button("dgn:leave", "🏠", "Back to town", discord.ButtonStyle.secondary))
-    row.add_item(_button("dgn:onward", "▶️", "Onward",
-                         discord.ButtonStyle.success if exp.room.cleared else discord.ButtonStyle.secondary,
-                         disabled=not exp.room.cleared))
     box.add_item(row)
     view.add_item(box)
     return view
 
 
-def room_summary(d):
-    """One line for a room's message once the party has moved on."""
+def party_text(d, now, max_lines=MAX_PARTY_LINES):
+    """Who's here now, who's resting inside, and what's in effect."""
     exp = d.exp
-    room = d.room_def()
-    names = [p.name for p in (d.player(int(uid)) for uid in exp.room.participants) if p]
-    if not exp.active:
-        outcome = STATUS_TITLES[exp.status].format(n=exp.number)
-    elif exp.room.cleared:
-        outcome = "✅ cleared"
+    here = set(d.present_ids(now))
+    lines = []
+    present = [p for p in d.members() if p.user_id in here]
+    present.sort(key=lambda p: -exp.last_seen.get(str(p.user_id), 0))
+    resting = [p for p in d.members() if p.user_id not in here]
+    if present:
+        lines.append(f"**Here now ({len(present)})**")
+        for p in present[:max_lines]:
+            d.refresh(p, now)
+            s = d.stats(p, now)
+            when = int(exp.last_seen.get(str(p.user_id), now))
+            lines.append(f"❤️ **{p.name}** · Lv{p.level} · {max(0, p.hp)}/{s['max_hp']} HP · 🔥{p.warmth}"
+                         f" · <t:{when}:R>")
+        if len(present) > max_lines:
+            lines.append(f"-# …and {len(present) - max_lines} more")
     else:
-        outcome = "🚪 left behind"
-    who = ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
-    return (f"**Floor {exp.room.floor} · {room.name}** · {outcome}\n"
-            f"-# Expedition #{exp.number}" + (f" · {who}" if who else ""))
+        lines.append("**Nobody's here right now.** Pick an action to jump in: every click is a whole turn.")
+    if resting:
+        names = ", ".join(p.name for p in resting[:8]) + (f" and {len(resting) - 8} more" if len(resting) > 8 else "")
+        lines.append(f"-# 💤 Resting inside: {names}")
+    effects = []
+    guard = d.guard_info(now)
+    if guard:
+        owner = d.player(guard["uid"])
+        effects.append(f"🛡️ {owner.name if owner else 'Someone'}'s shield wall · ends <t:{int(guard['until'])}:R>")
+    tuned = [k for k, t in exp.room.seen.items() if int(k) in exp.members and now - t < ex.HARMONY_SECONDS]
+    if len(tuned) >= 2:
+        bonus = round(min(len(tuned) - 1, ex.HARMONY_MAX) * ex.HARMONY_BONUS * 100)
+        effects.append(f"🎶 **In harmony:** {len(tuned)} people acting together · +{bonus}% for each of them")
+    if effects:
+        lines += [""] + effects
+    return "\n".join(lines)
 
 
 def summary_layout(text, has_art):
@@ -209,8 +217,8 @@ def summary_layout(text, has_art):
 
 def character_embed(d, player, now, note=None):
     content = d.content
-    ch.update_warmth(content, player, now)
-    s = d.stats(player)
+    d.refresh(player, now)
+    s = d.stats(player, now)
     inside = d.exp is not None and player.user_id in d.exp.members
     need = ch.xp_to_next(player.level)
     title = f"{player.name} · Level {player.level}"
@@ -275,8 +283,8 @@ def opening_embed(content):
         "**How it works**",
         "⚔️ **Jump in any time.** Pick an action on the expedition message below to join. "
         "The first time, you'll choose a starting weapon.",
-        "⏳ **One action per round.** The round ends when everyone has acted (or after 90 "
-        "seconds), then the monsters strike back. Watching is safe; acting makes you a target.",
+        "⚡ **Every click is a whole turn.** You act, the room answers, nobody waits on anybody. "
+        "Drop in for a few minutes whenever you like; nothing happens to you while you're away.",
         "🎒 **No classes.** Your gear and stats decide how you fight. Shields guard, lanterns "
         "spot traps, flasks heal. Level up, find loot, equip it with 🎒 Character or `/dungeon`.",
         "🔥 **Warmth:** each room costs 1. It comes back over time, or with hot cocoa.",
@@ -304,3 +312,71 @@ def starter_embed(content):
         lines.append(f"**{item.name}** ({item.family}): {item.flavor}")
     lines += ["", "You'll also get an Elf Apron and two Eggnogs. Good luck."]
     return discord.Embed(title="🕯️ A new adventurer", description="\n".join(lines), color=0xB3261E)
+
+
+# --- the private turn panel ---------------------------------------------------
+
+def turn_panel(d, player, report, now):
+    """The player's own controller: what just happened to them, their state, and their moves.
+    Buttons here are "dgn:p:..." so clicks edit this panel instead of opening a new one."""
+    exp = d.exp
+    view = discord.ui.LayoutView(timeout=None)
+    zone = d.content.floors[exp.room.floor].zone if exp else None
+    box = discord.ui.Container(accent_colour=ZONE_COLORS.get(zone, 0x2B6CB0))
+    report = report or "Pick a move."
+    if len(report) > 1800:
+        report = "…" + report[-1800:]
+    box.add_item(discord.ui.TextDisplay(report))
+    box.add_item(discord.ui.Separator())
+
+    inside = exp is not None and exp.active and player.user_id in exp.members
+    d.refresh(player, now)
+    s = d.stats(player, now)
+    bag = player.bag()
+    if inside:
+        status = [f"❤️ **{max(0, player.hp)}/{s['max_hp']}** HP · 🔥 {player.warmth} Warmth · "
+                  f"🎒 {len(bag)}/{s['bag']}" + (f" · 🪙 {player.run_coins} carried" if player.run_coins else "")]
+        gap = d.rookie_gap(player)
+        if gap:
+            status.append("🍀 Rookie's luck: you're fighting above your level on this floor.")
+        tuned = d.harmony(player.user_id, now)
+        if tuned:
+            status.append(f"🎶 In harmony with {tuned} other{'s' if tuned != 1 else ''}: "
+                          f"+{round(tuned * ex.HARMONY_BONUS * 100)}%")
+        if player.hp <= s["max_hp"] * 0.3:
+            status.append("⚠️ You're badly hurt. Falling loses what's in your bag: consider heading home.")
+    elif exp is not None and exp.active:
+        status = [f"🏠 You're in town. ❤️ {s['max_hp']} HP · 🔥 {player.warmth} Warmth. "
+                  f"Pick a move to (re)join the expedition."]
+    else:
+        opens = f"<t:{int(exp.next_at)}:R>" if exp and exp.next_at > now else "shortly"
+        status = [f"🕯️ The next expedition opens {opens}."]
+    box.add_item(discord.ui.TextDisplay("\n".join(status)))
+
+    if exp is not None and exp.active and not exp.room.cleared:
+        problems = [p for p in exp.room.problems if not p.resolved][:10]
+        for i in range(0, len(problems), 5):
+            row = discord.ui.ActionRow()
+            for p in problems[i:i + 5]:
+                action, emoji, label = problem_action(p)
+                style = discord.ButtonStyle.danger if p.kind == "monster" else discord.ButtonStyle.primary
+                row.add_item(_button(f"dgn:p:{action}", emoji, f"{label} {p.name}"[:80], style))
+            box.add_item(row)
+    row = discord.ui.ActionRow()
+    actions = {a for a, _, _ in d.room_actions()}
+    if "guard" in actions and s["offhand"] == "shield":
+        row.add_item(_button("dgn:p:guard", "🛡️", "Guard", discord.ButtonStyle.secondary))
+    if "heal" in actions and s["offhand"] == "flask":
+        row.add_item(_button("dgn:p:heal", "🩹", "Patch up", discord.ButtonStyle.secondary))
+    if inside:
+        heals = [i for i in bag if d.content.items[i.base].effect == "heal"]
+        if heals:
+            first = heals[0]
+            name = d.content.items[first.base].name
+            row.add_item(_button(f"dgn:pu:{first.id}", "🥛", f"{name} ×{len(heals)}"[:80],
+                                 discord.ButtonStyle.success))
+        row.add_item(_button("dgn:pleave", "🏠", "Back to town", discord.ButtonStyle.secondary))
+    row.add_item(_button("dgn:me", "🎒", "Character", discord.ButtonStyle.secondary))
+    box.add_item(row)
+    view.add_item(box)
+    return view

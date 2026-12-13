@@ -13,6 +13,8 @@ HP_PER_VITALITY = 4
 HP_PER_LEVEL = 2
 BASE_WARMTH = 10
 WARMTH_REGEN_SECONDS = 20 * 60
+REST_FULL_SECONDS = 60 * 60   # resting brings HP from 0 to full in this long
+NEWS_KEEP = 8                 # "while you were away" notes kept per player
 BASE_BAG = 8
 STASH_SIZE = 60
 STARTING_KIT = ("elf-apron", "eggnog", "eggnog")
@@ -61,12 +63,14 @@ class Player:
     warmth: int = BASE_WARMTH
     warmth_at: float = 0.0  # when warmth was last brought up to date
     hp: int = 0
+    hp_at: float = 0.0      # when HP was last brought up to date (it rests back over time)
     in_expedition: bool = False
     next_item_id: int = 1
     items: list = field(default_factory=list)
     deaths: int = 0
     rooms_cleared: int = 0
     deepest_floor: int = 0
+    news: list = field(default_factory=list)  # "while you were away" notes, shown on the next visit
 
     # -- serialization --
     def to_dict(self):
@@ -288,6 +292,23 @@ def update_warmth(content, player, now):
     return player.warmth
 
 
+def rest(player, max_hp, now):
+    """Bring HP up to date: it comes back steadily over time, in the dungeon or out."""
+    if not player.hp_at or player.hp >= max_hp:
+        player.hp = min(player.hp, max_hp) if player.hp_at else player.hp
+        player.hp_at = now
+        return player.hp
+    gained = int((now - player.hp_at) * max_hp / REST_FULL_SECONDS)
+    if gained:
+        player.hp = min(max_hp, player.hp + gained)
+        player.hp_at = now
+    return player.hp
+
+
+def add_news(player, line):
+    player.news = (player.news + [line])[-NEWS_KEEP:]
+
+
 def next_warmth_in(content, player, now):
     """Seconds until the next point of Warmth, or None when full."""
     if player.warmth >= stats(content, player)["warmth_max"]:
@@ -296,7 +317,7 @@ def next_warmth_in(content, player, now):
 
 
 def new_player(content, user_id, name, starter, now):
-    player = Player(user_id=user_id, name=name, warmth_at=now)
+    player = Player(user_id=user_id, name=name, warmth_at=now, hp_at=now)
     player.add_item(Item(id=0, base=starter, location="weapon"))
     for base in STARTING_KIT:
         slot = content.items[base].slot
