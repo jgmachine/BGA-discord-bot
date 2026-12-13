@@ -379,7 +379,10 @@ class CountingGame(commands.Cog):
         if number in self.round.targets:
             self.round.targets.remove(number)
             self._record_win(message.author.id)
-            await message.channel.send(self._get_random_goose_gif())
+            await message.channel.send(
+                christmas.winner_gif(festive_day) if self._festive()
+                else self._get_random_goose_gif()
+            )
             await message.channel.send(
                 christmas.WIN_SHOUT if self._festive() else "🦢 HONK HONK! We have a winner!"
             )
