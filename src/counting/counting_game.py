@@ -306,6 +306,49 @@ class CountingGame(commands.Cog):
             embed.set_footer(text="🎯 Target: Get the most wins to become the Legendary Goose!")
         return embed
 
+    async def _name(self, user_id):
+        try:
+            user = await self.bot.fetch_user(user_id)
+            return user.name if user else f"Unknown User ({user_id})"
+        except discord.NotFound:
+            return f"Unknown User ({user_id})"
+
+    async def _season_board(self):
+        """The 12 Days of Counting scoreboard: gifts collected during the event only."""
+        standings = self.database.season_standings(15)
+        gifts_given, rounds_won = self.database.season_totals()
+        day = christmas.day_number()
+        if day:
+            rules = christmas.DAYS[day]
+            heading = f"Day {day} of 12"
+            today = (f"{rules.emoji} Today: **{rules.gift_line}**, so every win is worth "
+                     f"**{day}** gift{'s' if day > 1 else ''}")
+        else:
+            heading, today = "final standings", "🎅 The 12 Days are over. Merry Christmas!"
+        embed = discord.Embed(
+            title=f"🎄 12 Days of Counting: {heading} 🎄",
+            description=(f"{today}\n🎁 Gifts given: {gifts_given} · 🪿 Rounds won: {rounds_won}\n"
+                         "-# Only this event's gifts count here. The all-time board is "
+                         "untouched: `/counting_leaderboard`"),
+            color=discord.Color.red(),
+        )
+        if not standings:
+            embed.add_field(name="No gifts yet", value="Be the first to find a hidden number! 🎁",
+                            inline=False)
+        medals = ["🥇", "🥈", "🥉"]
+        for i, (user_id, gifts, wins, days) in enumerate(standings):
+            name = await self._name(user_id)
+            emojis = "".join(christmas.DAYS[int(d)].emoji
+                             for d in sorted({int(x) for x in str(days).split(",") if x}))
+            embed.add_field(
+                name=f"{medals[i] if i < 3 else f'#{i + 1}'} {'🎅 ' if i == 0 else ''}{name}",
+                value=f"🎁 **{gifts}** gift{'s' if gifts != 1 else ''} · "
+                      f"{wins} win{'s' if wins != 1 else ''} {emojis}",
+                inline=False,
+            )
+        embed.set_footer(text="💝 Most gifts by Christmas Eve is crowned True Love")
+        return embed
+
     async def _reject(self, message, text):
         await message.add_reaction(self._wrong_reaction())
         await message.channel.send(text)
@@ -369,7 +412,7 @@ class CountingGame(commands.Cog):
             self.round.pear = None
             await message.add_reaction("🍐")
             if festive_day:
-                self.database.add_gift(message.author.id, festive_day, 1)
+                self.database.add_gift(message.author.id, festive_day, 1, kind="pear")
                 total = self.database.gift_total(message.author.id)
                 await message.channel.send(
                     f"🍐 {message.author.mention} found the **pear tree**! Bonus: "
@@ -413,7 +456,10 @@ class CountingGame(commands.Cog):
                 )
                 self.target_number = self.round.targets[0]
             else:
-                leaderboard = await self._show_leaderboard(message.channel)
+                # During the 12 Days the round-end board is the event's own scoreboard;
+                # the all-time board is untouched and stays on /counting_leaderboard.
+                leaderboard = (await self._season_board() if festive_day
+                               else await self._show_leaderboard(message.channel))
                 await message.channel.send(
                     content="" if isinstance(leaderboard, discord.Embed) else leaderboard,
                     embed=leaderboard if isinstance(leaderboard, discord.Embed) else None
@@ -495,22 +541,8 @@ class CountingGame(commands.Cog):
 
     @app_commands.command(name="counting_gifts", description="Show who has collected the most Christmas gifts")
     async def counting_gifts(self, interaction: discord.Interaction):
-        leaders = self.database.gift_leaders(10)
-        if not leaders:
-            await interaction.response.send_message("No gifts collected yet! 🎁")
-            return
-        medals = ["🥇", "🥈", "🥉"]
-        lines = [
-            f"{medals[i] if i < 3 else f'#{i + 1}'} <@{uid}>: **{total}** gifts"
-            for i, (uid, total) in enumerate(leaders)
-        ]
-        embed = discord.Embed(
-            title="🎁 12 Days of Counting: gift leaderboard",
-            description="\n".join(lines),
-            color=discord.Color.red(),
-        )
-        embed.set_footer(text="The top collector is crowned True Love on Christmas morning 💝")
-        await interaction.response.send_message(embed=embed)
+        await interaction.response.defer()
+        await interaction.followup.send(embed=await self._season_board())
 
     @app_commands.command(name="counting_new", description="Start a new counting game")        
     @app_commands.default_permissions(administrator=True)
