@@ -164,6 +164,40 @@ takes about a week for a party that shows up a third of the time. The knobs are
 about every 2.5 days, 20 players about once a day. Falls run 1–2% of visits for
 these cautious bots; real players who push their luck will fall more.
 
+## Runs: a rogue-like (draft 4)
+
+Every expedition is a **run** on a freshly drawn map, and the first few are expected to fail.
+What carries over between runs is the rogue-lite part: levels, stashes, uniques, and every weak
+spot anyone has found.
+
+- **The map.** Each floor is `rooms` steps deep (world.yaml). A step offers 1–3 rooms, each
+  linked to one or two in the next step, with no paths crossing. The last floor ends in a boss
+  picked from `bosses`. Rooms are ⚔️ fight, 💀 elite (one monster with a twist, ×1.8 HP, sure
+  loot, 35% chance of a unique for one helper), 🎁 treasure (required chests, double coins),
+  🔥 hearth (heal 60%, clear effects, relight 2 flames; no fight), ❓ odd find (one poke: an
+  item, a unique, a stat point, flames, a party heal, a nasty surprise or an ambush) and 👑 boss.
+  A quarter of rooms past the first step are ❔ until someone walks in.
+- **Crossroads.** Every floor opens on a fork, and so does every room with two ways on. The
+  party gets the round (an hour) to vote with their move (`go:<node>`); voting joins you. Most
+  votes wins, a tie is a coin flip, no votes and the lights pick. Bandages work; nothing attacks.
+- **The candle.** 16 flames. It burns one every 8 rounds, a fall puts one out, a wipe two more.
+  At zero the run fails: everyone inside loses their bag, and a new run opens after the usual
+  countdown.
+- **Twists** (twists.yaml): one per run, sometimes two (power cut, frozen pipes, sugar rush,
+  overstock, short wick, kind elves, night shift). Monsters in fights can roll armored, frenzied,
+  regenerating, gilded (gold material: a new weakness) or giant.
+- **Uniques** (items.yaml, `unique: true`): never random drops, one of each per player. Powers:
+  flinch, sure-hands, reveal, keep-half, crush-heal, plus an aim aura.
+- **The map image** is drawn by `mapdraw.py` with Pillow: the painted parchment
+  (art/maps/workshop) and painted medallions (art/icons), with procedural ink paths, the trail in
+  red, cleared rooms stamped, unreachable rooms faded, open doors ringed gold with vote counts,
+  and the candle on a plaque. The board carries it (alone, big, at a fork); 🗺️ Map shows it
+  privately; a run record with the final map is posted when a run ends.
+
+Balance (simulated, 10 days, people showing up 35–60% of hours): solo and pairs burn out on
+floors 1–2; four casual players win about one run in sixteen; four keen players win from about
+their third run on.
+
 ## Characters: no classes
 
 ### Stats

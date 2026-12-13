@@ -22,7 +22,7 @@ logger = logging.getLogger("dungeon")
 NO_PINGS = discord.AllowedMentions.none()
 BUMP_COOLDOWN = 20        # seconds between moving the room board back to the bottom
 BURIED_REPOST = 10 * 60   # chat this long below the board brings it back down even if nothing changed
-LAYOUT_FORMAT = "mud2"    # the slow-MUD room board, with weaknesses and the countdown up top
+LAYOUT_FORMAT = "runs1"   # the room board with the run map (crossroads, candle, twists)
 DATA_VERSION = "mud2"     # bump to wipe the dungeon once (characters and expedition): mud2 is the combat overhaul
 STAT_BUTTONS = (("might", "💪"), ("agility", "🏃"), ("wits", "🧠"), ("vitality", "❤️"))
 
@@ -75,12 +75,14 @@ class DungeonCog(commands.Cog):
             await self.post_beta()
             await self.post_combat()
             await self.reword_combat()
+            await self.post_runs()
             await self.post_notices()
             channel = self.channel()
             for log in logs:  # each round's story, then the board moves below it
                 if channel is not None:
                     await channel.send(view=render.round_log_view(self.dungeon, log), allowed_mentions=NO_PINGS)
             await self.sync_message(repost=bool(logs))
+            await self.post_run_record()
         except Exception:
             logger.exception("Dungeon loop failed")
 
@@ -194,6 +196,41 @@ class DungeonCog(commands.Cog):
         except discord.HTTPException:
             logger.exception("Rewording the dungeon combat announcement failed (not retried)")
 
+    async def post_runs(self):
+        """The one-time "runs and the map" post. Production only, claimed before sending."""
+        channel = self.channel()
+        if channel is None or self.state("runs_posted") or not announcements.should_announce():
+            return
+        self.set_state("runs_posted", str(int(time.time())))
+        try:
+            async with self.lock:
+                view, files = render.runs_announcement(self.dungeon)
+            await channel.send(view=view, files=files, allowed_mentions=NO_PINGS)
+            logger.info("🗺️ Posted the dungeon runs announcement")
+        except discord.HTTPException:
+            logger.exception("Dungeon runs announcement failed (not retried)")
+
+    async def post_run_record(self):
+        """When a run ends (won or failed), its record and final map, once per run. Claimed
+        before sending, never retried."""
+        d = self.dungeon
+        channel = self.channel()
+        exp = d.exp
+        if channel is None or exp is None or exp.active or exp.status not in ("victory", "failed") \
+                or not exp.nodes:
+            return
+        key = f"run_record_{exp.number}"
+        if self.state(key):
+            return
+        self.set_state(key, str(int(time.time())))
+        async with self.lock:
+            view = render.run_record(d)
+            files = [render.map_file(d)]
+        try:
+            await channel.send(view=view, files=files, allowed_mentions=NO_PINGS)
+        except discord.HTTPException:
+            logger.exception(f"Dungeon run record for run {exp.number} failed (not retried)")
+
     async def post_notices(self):
         channel = self.channel()
         while self.dungeon.notices and channel is not None:
@@ -223,6 +260,17 @@ class DungeonCog(commands.Cog):
         d = self.dungeon
         if cid == "dgn:me":
             await self.open_panel(interaction)
+            return
+        if cid == "dgn:map":
+            async with self.lock:
+                if d.exp is None or not d.exp.nodes:
+                    view, files = None, []
+                else:
+                    view, files = render.map_view(d), [render.map_file(d)]
+            if view is None:
+                await interaction.response.send_message("There's no map yet.", ephemeral=True)
+            else:
+                await interaction.response.send_message(view=view, files=files, ephemeral=True)
             return
         in_panel = cid.startswith(("dgn:o:", "dgn:pu:")) or cid == "dgn:h"
         async with self.lock:

@@ -23,7 +23,11 @@ def crowded_room(seed):
     rng = random.Random(seed)
     d = ex.Dungeon(CONTENT, ex.MemoryStore(), rng)
     d.start_expedition(NOW)
-    for k in range(rng.randint(0, 15)):
+    d.exp.twists = list(CONTENT.twists)[:2]
+    at_fork = rng.random() < .4
+    if not at_fork:
+        d._enter(d.exp.choices[0])
+    for k in range(rng.randint(0, 15) if not at_fork else 0):
         kind = rng.choice(list(REFS))
         d.exp.room.problems.append(ex.Problem(
             pid=500 + k, kind=kind, ref=REFS[kind], name="A Very Long Monster Name Indeed " * 2, emoji="🎎",
@@ -43,14 +47,18 @@ def crowded_room(seed):
         if rng.random() < .8:
             d.exp.members.append(uid)
             if rng.random() < .6:
-                d.exp.orders[str(uid)] = rng.choice(["guard", f"heal:{uid}", "attack:500", "attack:1"])
+                d.exp.orders[str(uid)] = rng.choice(
+                    [f"go:{c}" for c in d.exp.choices] if at_fork else ["guard", f"heal:{uid}", "attack:500", "attack:1"])
         else:
             p.recover_until = NOW + 7200
             d.store.save_player(p)
         d.exp.last_seen[str(uid)] = NOW - rng.random() * 3600
     d.exp.between += ["y" * 200] * rng.randint(0, 12)
     if rng.random() < .2:
-        d.exp.status = rng.choice(["victory", "abandoned"])
+        d.exp.status = rng.choice(["victory", "abandoned", "failed"])
+        d.exp.ended_at = NOW
+        d.exp.falls = {f"{'Ꮇ' * 32}{i}": i for i in range(30)}
+        d.exp.found = [f"{'Ꮇ' * 32}: Krampus's Switch"] * 12
         d.exp.next_at = NOW + 180
     return d, rng
 
@@ -73,6 +81,14 @@ def test_every_message_stays_within_discord_limits():
             log = {"title": "Round 99 · Floor 3 · " + "Long Room " * 10,
                    "lines": ["⚔️ " + "w" * 150] * rng.randint(0, 120), "floor": 1}
             check(render.round_log_view(d, log), f"round log {seed}")
+            if d.exp.active:
+                check(render.map_view(d), f"map {seed}")
+            elif d.exp.status in ("victory", "failed"):
+                check(render.run_record(d), f"run record {seed}")
+            if seed % 20 == 0:
+                view, files = render.runs_announcement(d)
+                check(view, "runs announcement")
+                assert render.mapdraw.draw_map(d)[:2] == b"\xff\xd8", "a JPEG"
     asyncio.run(run())
 
 

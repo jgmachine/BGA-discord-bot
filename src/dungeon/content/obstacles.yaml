@@ -38,3 +38,39 @@ jack-in-the-box:
   xp: 12
   art: obstacles/jack-in-the-box
   flavor: The crank turns by itself. Pop goes the... something.
+
+# --- odd finds: the heart of a ❓ room. Somebody has to poke at it (one move), and
+# it might bless or curse them: a gift, a unique, a stat point, a relit candle,
+# a round of healing, a nasty surprise or an ambush.
+strange-punch-bowl:
+  kind: odd
+  name: Strange Punch Bowl
+  emoji: "🥣"
+  floors: [1, 2, 3]
+  weight: 10
+  progress: 1
+  xp: 10
+  art: icons/odd
+  flavor: Steaming, sweet-smelling, and a very unseasonal shade of green. A ladle hangs on the rim.
+
+humming-music-box:
+  kind: odd
+  name: Humming Music Box
+  emoji: "🎶"
+  floors: [1, 2, 3]
+  weight: 10
+  progress: 1
+  xp: 10
+  art: icons/odd
+  flavor: It plays a carol nobody quite remembers. The little dancer on top turns to watch you.
+
+unsent-letter:
+  kind: odd
+  name: Unsent Letter to Santa
+  emoji: "✉️"
+  floors: [1, 2, 3]
+  weight: 8
+  progress: 1
+  xp: 10
+  art: icons/odd
+  flavor: Sealed with red wax, addressed in a shaky hand. It's warm to the touch.

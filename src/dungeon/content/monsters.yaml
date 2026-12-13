@@ -197,3 +197,39 @@ nutcracker-sentry:
   verb: brings its great jaw down
   art: monsters/nutcracker-sentry
   flavor: Guardian of the way down. Pompous, splintered, and absolutely sure you shall not pass.
+
+# --- elites: only in 💀 rooms (any monster there can also roll a twist) --------
+breathing-present:
+  name: The Present That Breathes
+  emoji: "🎀"
+  floors: [2, 3]
+  weight: 0
+  elite: true
+  hp: 30
+  damage: [5, 9]
+  armor: 1
+  material: paper
+  evasion: 0
+  inflicts: {daze: 30}
+  xp: 40
+  verb: unfolds with a wet rustle and bites
+  art: monsters/breathing-present
+  flavor: Perfectly wrapped, perfectly still, except for the breathing. Nobody remembers putting it there.
+
+# --- the other final boss ------------------------------------------------------
+krampus:
+  name: Krampus
+  emoji: "👹"
+  floors: [3]
+  weight: 0
+  boss: true
+  hp: 100
+  damage: [6, 11]
+  armor: 2
+  material: fur
+  evasion: 5
+  inflicts: {bleed: 35}
+  xp: 140
+  verb: lashes out with a bundle of birch switches
+  art: bosses/krampus
+  flavor: He keeps a list too. His is shorter, and he checks it more than twice.
