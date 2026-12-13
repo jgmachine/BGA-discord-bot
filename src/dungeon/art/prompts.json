@@ -1,0 +1,13 @@
+{
+  "model": "gpt-image-2.6-sunburst",
+  "quality": "high",
+  "size": "1024x1024",
+  "style": "Dark fairytale storybook illustration in textured gouache with loose ink linework. Wintry muted palette of deep blues, slate greys and bone white, cut by warm candlelight reds and golds. Slightly exaggerated, whimsical proportions; dramatic chiaroscuro lighting; soft painted vignette at the edges. Unsettling rather than gory: menace comes from shadow, posture and implication. Square composition, single clear focal subject, readable at small size. No text, letters, logos, borders or watermarks.",
+  "images": {
+    "zones/toy-workshop": "Scene: The Toy Workshop, the first floor beneath the North Pole. A cavernous abandoned elf workshop of oak workbenches and conveyor belts, half-finished toys everywhere, wind-up soldiers marching in a broken circle on their own, a gingerbread man peeking from behind a paint can, candles guttering. Tone: mischievous and silly with a hint that something is off.",
+    "monsters/nutcracker-sentry": "Monster portrait: the Nutcracker Sentry, a towering wooden nutcracker soldier with chipped red lacquer paint, an oversized hinged jaw full of square teeth, clutching a rusty toy saber, one glass eye cracked and glowing faintly. It stands guard in a dim workshop doorway. Tone: comically pompous but genuinely threatening.",
+    "zones/frozen-caverns": "Scene: The Frozen Caverns, the middle floors. A vast blue ice cavern with frozen waterfalls and hanging icicles, a narrow path of trampled snow, abandoned sleigh runners half-buried, and the silhouettes of feral reindeer with too-long antlers watching from a ledge. A single lantern glows on the path. Tone: serious, cold, lonely, dangerous.",
+    "monsters/breathing-present": "Monster portrait: The Present That Breathes, a beautifully wrapped Christmas present with a perfect red bow, sitting alone on a dark floor of torn wrapping paper. Its sides swell and sink slowly like lungs, the ribbon is pulled taut, and a thin seam of the paper has split to reveal darkness and a single glistening eye. Tone: quiet, creeping horror.",
+    "bosses/krampus": "Boss portrait: Krampus in the Coal Pit, the deepest floor. A gaunt horned figure in tattered fur with a long curling tongue, chains and rusted sleigh bells draped over his shoulders, a bundle of birch switches in one clawed hand, an empty sack in the other. He looms over glowing coal embers that light him from below, eyes burning orange. Tone: terrifying and legendary, a final boss."
+  }
+}
