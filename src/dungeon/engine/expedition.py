@@ -14,6 +14,17 @@ A slow MUD you have to show up for:
   costs your bag and a couple of rounds in the infirmary.
 - One shared front: everyone's work on a room adds up, and the next room opens by
   itself when one is cleared.
+
+Combat is meant to feel real and to need a party:
+- Every swing rolls to hit, and monsters roll to hit you. Armor can turn a blow aside.
+- Weapons do slashing, piercing, crushing or flame damage. Monsters are made of
+  something (tin, plush, porcelain…) that is weak to one kind and resists another.
+  Nobody knows which until someone lands that kind of hit; then the board shows it
+  for everyone, for good.
+- Hits leave marks: hammers daze, blades open bleeding wounds, spells set things
+  burning. Monsters daze, cut, blind and tangle people back.
+- Each floor is built for a minimum party (2, 3, 4…). Fewer people still face a room
+  sized for the full party. If everyone in the fight falls, the monsters recover.
 """
 import math
 import random
@@ -28,10 +39,21 @@ FLASK_BONUS = 1.75              # patching up with an eggnog flask heals this mu
 UNSHIELDED_BLOCK = 0.25         # guarding without a shield soaks this share of a hit
 IDLE_RESET_SECONDS = 48 * 3600  # an expedition nobody's in for this long is abandoned
 NEXT_EXPEDITION_SECONDS = 3 * 60
-MONSTER_HP_SCALE = 0.45          # tuned for one move per round with about a third of people there
-OBSTACLE_SCALE = 0.6             # locks, traps and hazards
-MONSTER_DAMAGE_SCALE = 0.55      # idle people get hit too, so blows are lighter than when everyone acted every round
-CROWD_EXPONENT = 0.5            # a new room's monsters scale with (people in the party) ** this
+MONSTER_HP_SCALE = 0.35         # monsters' HP, for a party of one, before the party and floor scale it
+OBSTACLE_SCALE = 0.4            # locks, traps and hazards, likewise
+MONSTER_DAMAGE_SCALE = 0.6      # monsters' blows
+MONSTER_ARMOR = 0.5             # each point of a monster's armor takes this off every hit
+FLOOR_GROWTH = 0.25             # monsters' HP grows this much per floor down
+PARTY_EXPONENT = 0.8            # a room grows with (the party it's built for) ** this: more people always helps
+STRIKES_PER = 4                 # each monster strikes once a round per this many people in the fight
+MONSTER_ACCURACY = 80           # % a monster hits someone who can't dodge
+HIT_RANGE = (20, 95)            # chance to hit never goes outside this
+WEAK, RESIST = 2.0, 0.5         # damage against a weakness, and against a resistance
+BLEED_CHANCE = 30               # % a slashing hit opens a bleeding wound
+BURN_CHANCE = 35                # % a flame hit sets a foe burning
+EFFECT_ROUNDS = {"bleed": 2, "burn": 2, "daze": 1, "blind": 2, "tangle": 1}
+BLIND_AIM, TANGLE_AIM = 25, 20  # % off your chance to hit while blinded or tangled
+ACT_XP = 3                      # XP for every round you act
 TRAP_CHANCE = 0.3               # per open trap, per round, chance it catches someone
 LOOT_CHANCE = 35                # % chance of an item per contributor when a room clears
 DISARM_FAIL = 20                # % chance a disarm attempt sets the trap off on you
@@ -40,7 +62,7 @@ VICTORY_COINS = 25              # per floor reached, to everyone still inside
 VETERAN_GRACE = 2               # levels above a floor's level before rewards shrink
 VETERAN_PENALTY = 0.2           # rewards shrink this much per level beyond the grace
 VETERAN_FLOOR = 0.25            # never below this share of normal rewards
-ROOKIE_DAMAGE, ROOKIE_HP = 1, 8  # per level a newcomer is below the floor's level (less one)
+ROOKIE_DAMAGE, ROOKIE_HP = 1, 3  # per level a newcomer is below the floor's level (less one)
 LOG_KEEP = 6                    # round logs waiting to be posted, at most
 
 
@@ -69,6 +91,7 @@ class Problem:
     stunned: bool = False
     boss: bool = False
     contrib: dict = field(default_factory=dict)  # str(user_id) -> rounds of work
+    effects: dict = field(default_factory=dict)  # monsters: bleed/burn -> rounds left
 
 
 @dataclass
@@ -80,6 +103,7 @@ class Room:
     boss: bool = False
     cleared: bool = False
     participants: dict = field(default_factory=dict)  # str(user_id) -> rounds fought here
+    sized_for: int = 1       # the party size its problems were made for
 
 
 @dataclass
@@ -100,6 +124,7 @@ class Expedition:
     next_at: float = 0.0     # when the next expedition opens, once this one has ended
     recent_rooms: list = field(default_factory=list)
     last_seen: dict = field(default_factory=dict)    # str(user_id) -> last time they picked a move
+    known: dict = field(default_factory=dict)        # material -> {damage type: "weak" | "resist"}, found out
 
     def to_dict(self):
         return asdict(self)
@@ -148,6 +173,9 @@ class MemoryStore:
 
 
 ORDER_VERBS = {"attack": "monster", "pick": "lock", "disarm": "trap", "wrangle": "hazard"}
+SKILL_STAT = {"lock": "wits", "trap": "agility", "hazard": "might"}
+EFFECT_ICONS = {"bleed": "🩸", "burn": "🔥", "daze": "😵", "blind": "🎨", "tangle": "🌀"}
+EFFECT_WORDS = {"bleed": "bleeding", "burn": "burning", "daze": "dazed", "blind": "blinded", "tangle": "tangled"}
 ORDER_WORDS = {"monster": ("attack", "⚔️", "Attack"), "lock": ("pick", "🔓", "Pick the lock on"),
                "trap": ("disarm", "✂️", "Disarm"), "hazard": ("wrangle", "🤲", "Wrangle")}
 
@@ -163,6 +191,7 @@ class Dungeon:
         self.dirty = True   # the room message needs re-rendering
         self._party = None  # during a round: user id -> Player, so everyone's changes stick
         self._lines = None  # during a round: the round's log
+        self._fresh = set()  # during a round: (user id, effect) put on someone this round
 
     # --- helpers -------------------------------------------------------------
     def _save(self):
@@ -246,6 +275,38 @@ class Dungeon:
     def _floor_scale(self, base, per_floor):
         return base * (1 + per_floor * (self.exp.room.floor - 1))
 
+    def party_needed(self, floor=None):
+        return self.content.floors[floor or self.exp.room.floor].party
+
+    def _party_size(self, floor):
+        """The party a room is built for: never fewer than the floor needs."""
+        return max(self.party_needed(floor), len(self.exp.members))
+
+    def material(self, problem):
+        mdef = self.content.monsters.get(problem.ref) if problem.kind == "monster" else None
+        return self.content.materials.get(mdef.material) if mdef and mdef.material else None
+
+    def verdict(self, problem, dtype):
+        """"weak", "resist" or None: how a monster takes this kind of damage."""
+        mat = self.material(problem)
+        if mat is None:
+            return None
+        return "weak" if mat.weak == dtype else "resist" if mat.resist == dtype else None
+
+    def known_verdict(self, problem, dtype):
+        """Like verdict(), but only once somebody has found it out."""
+        mat = self.material(problem)
+        return self.exp.known.get(mat.id, {}).get(dtype) if mat else None
+
+    def hit_chance(self, player, s, problem):
+        mdef = self.content.monsters[problem.ref]
+        aim = s["accuracy"] - mdef.evasion
+        if player.effects.get("blind"):
+            aim -= BLIND_AIM
+        if player.effects.get("tangle"):
+            aim -= TANGLE_AIM
+        return max(HIT_RANGE[0], min(HIT_RANGE[1], aim))
+
     def _tally(self, player, key, amount):
         player.tally[key] = player.tally.get(key, 0) + amount
 
@@ -257,8 +318,9 @@ class Dungeon:
     def start_expedition(self, now):
         number = (self.exp.number + 1) if self.exp else 1
         serial = (self.exp.serial + 1) if self.exp else number * 1000
+        known = dict(self.exp.known) if self.exp else {}  # what's been learned stays learned
         self.exp = Expedition(number=number, started_at=now, room=None, last_activity_at=now,
-                              next_round_at=next_round_time(now))
+                              next_round_at=next_round_time(now), known=known)
         self.exp.room = self._new_room(1, 1)
         self.exp.serial = max(serial, number * 1000)
         self.exp.between = [f"🕯️ Expedition #{number} begins. The workshop door creaks open…"]
@@ -276,12 +338,13 @@ class Dungeon:
             template = rng.choice(fresh or zone["rooms"])
             self.exp.recent_rooms = (self.exp.recent_rooms + [template])[-6:]
         problems = []
-        crowd = max(1, len(self.exp.members)) ** CROWD_EXPONENT
+        party = self._party_size(floor)
+        crowd = party ** PARTY_EXPONENT
 
         def add_monster(mdef):
             problems.append(Problem(
                 pid=len(problems) + 1, kind="monster", ref=mdef.id, name=mdef.name, emoji=mdef.emoji,
-                size=max(1, round(mdef.hp * MONSTER_HP_SCALE * (1 + 0.35 * (floor - 1)) * crowd)),
+                size=max(1, round(mdef.hp * MONSTER_HP_SCALE * (1 + FLOOR_GROWTH * (floor - 1)) * crowd)),
                 boss=mdef.boss))
 
         def add_obstacle(kind):
@@ -308,7 +371,19 @@ class Dungeon:
                 add_obstacle("trap")
             if rng.random() < 0.25:
                 add_obstacle("hazard")
-        return Room(floor=floor, number=number, template=template, problems=problems, boss=boss)
+        return Room(floor=floor, number=number, template=template, problems=problems, boss=boss,
+                    sized_for=party)
+
+    def _resize_room(self):
+        """More people joined than the room was built for: what's left of it grows to match."""
+        room = self.exp.room
+        party = self._party_size(room.floor)
+        if party > room.sized_for:
+            grow = (party / room.sized_for) ** PARTY_EXPONENT
+            for p in room.problems:
+                if not p.resolved:
+                    p.size = max(1, round(p.size * grow))
+            room.sized_for = party
 
     # --- moves -----------------------------------------------------------------
     def order_choices(self, player=None):
@@ -316,9 +391,18 @@ class Dungeon:
         if not self.exp or not self.exp.active:
             return []
         out = []
+        dtype = self.stats(player)["dtype"] if player is not None else None
         for p in self.open_problems():
             verb, emoji, label = ORDER_WORDS[p.kind]
-            out.append((f"{verb}:{p.pid}", emoji, f"{label} {p.name}"))
+            label = f"{label} {p.name}"
+            if p.kind == "monster":
+                seen = self.known_verdict(p, dtype) if dtype else None
+                if seen:
+                    icon = ch.DAMAGE_TYPES[dtype][0]
+                    label += f" ({icon} weak: 2×)" if seen == "weak" else f" ({icon} resists: ½)"
+            else:
+                label += f" ({SKILL_STAT[p.kind].title()})"
+            out.append((f"{verb}:{p.pid}", emoji, label))
         if self.open_problems("monster"):
             shield = player is not None and self.stats(player)["offhand"] == "shield"
             out.append(("guard", "🛡️", "Guard the party" + (" (shield)" if shield else "")))
@@ -415,7 +499,9 @@ class Dungeon:
             return Result(False, f"🛏️ You're still in the infirmary. You can go back in <t:{int(until)}:R>.")
         self.exp.members.append(player.user_id)
         player.in_expedition = True
+        player.effects = {}
         player.hp = self.stats(player)["max_hp"]
+        self._resize_room()
         self._log(f"🚪 **{player.name}** joins the expedition.")
         return Result(True)
 
@@ -465,13 +551,18 @@ class Dungeon:
         self._lines = list(exp.between)
         exp.between = []
         self._party = {p.user_id: p for p in (self.store.get_player(uid) for uid in exp.members) if p}
+        self._fresh = set()  # (user id, effect) put on someone this round: it starts counting next round
         exp.members = [uid for uid in exp.members if uid in self._party]
         title = f"Round {exp.round_no} · Floor {room.floor} · {self.room_def().name}"
         attackers = {}
         guard = None
+        acted = []
         try:
             for player in list(self._party.values()):
                 if player.user_id not in exp.members:
+                    continue
+                if player.effects.pop("daze", None):
+                    self._log(f"😵 **{player.name}** is still seeing stars and loses the round.")
                     continue
                 verb, target = self._resolve_order(player)
                 if verb is None:
@@ -481,23 +572,30 @@ class Dungeon:
                 room.participants[key] = room.participants.get(key, 0) + 1
                 player.deepest_floor = max(player.deepest_floor, room.floor)
                 self._tally(player, "rounds", 1)
+                acted.append(player)
                 if verb == "guard":
                     guard = player
                     self._log(f"🛡️ **{player.name}** raises a shield over the party.")
                 elif verb == "attack":
                     attackers.setdefault(target.pid, []).append(player)
                     self._attack(player, target)
-                elif verb in ("heal", "give"):
-                    getattr(self, f"_do_{verb}")(player, target)
                 else:
                     getattr(self, f"_do_{verb}")(player, target)
                 if not self.open_problems_required():
                     break
             if self.open_problems_required():
                 self._room_answers(attackers, guard)
+            self._tick_effects()
+            fell = []
             for player in list(self._party.values()):
-                if player.user_id in exp.members:
-                    self._after_round(player, now)
+                if player.user_id in exp.members and player.hp <= 0:
+                    self._fall(player, now)
+                    fell.append(player)
+            if fell and not exp.members:
+                self._wipe()
+            xp = round(ACT_XP * (1 + 0.3 * (room.floor - 1)))
+            for player in acted:
+                self._grant_xp(player, xp)
             if exp.active and not room.cleared and not self.open_problems_required():
                 self._clear_room(now)
             exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": room.floor}])[-LOG_KEEP:]
@@ -505,9 +603,23 @@ class Dungeon:
         finally:
             for p in self._party.values():
                 self.store.save_player(p)
-            self._party, self._lines = None, None
+            self._party, self._lines, self._fresh = None, None, set()
         exp.next_round_at = next_round_time(now)
         self._save()
+
+    def _grant_xp(self, player, amount):
+        """XP (with gear bonuses and the veteran cut); level-ups are announced in the log."""
+        s = self.stats(player)
+        amount = max(1, round(amount * (1 + s["xp"] / 100) * self.reward_factor(player)))
+        before = s["max_hp"]
+        levels = ch.grant_xp(player, amount)
+        if levels:
+            player.hp += max(0, self.stats(player)["max_hp"] - before)
+            self._log(f"⭐ **{player.name}** reaches **level {player.level}**! "
+                      f"*(+{ch.POINTS_PER_LEVEL * levels} stat points to spend)*")
+            ch.add_news(player, f"⭐ You reached level {player.level}! Spend your stat points on the "
+                                f"🎒 Character sheet.")
+        return amount
 
     def _resolve_order(self, player):
         """This round's move, or (None, None) when they didn't pick one. A move aimed at
@@ -542,43 +654,102 @@ class Dungeon:
         key = str(player.user_id)
         problem.contrib[key] = problem.contrib.get(key, 0) + 1
 
-    def _attack(self, player, target, bonus=None):
+    def _attack(self, player, target, thrown=None):
+        """One attack: roll to hit (daggers twice), crits, the target's weakness or
+        resistance, its armor, then what the hit leaves behind. `thrown` is a fruitcake's
+        damage: it always hits, and it crushes."""
         s = self.stats(player)
         mdef = self.content.monsters[target.ref]
-        armor = mdef.armor + (self.exp.room.floor - 1) // 2
+        armor = (mdef.armor + (self.exp.room.floor - 1) // 2) * MONSTER_ARMOR
+        dtype = "crush" if thrown is not None else s["dtype"]
+        verdict = self.verdict(target, dtype)
+        mult = WEAK if verdict == "weak" else RESIST if verdict == "resist" else 1.0
         lo, hi = s["damage"]
-        hits = 2 if s["family"] == "dagger" and bonus is None else 1
-        total, crit = 0, False
-        for _ in range(hits):
-            dmg = bonus if bonus is not None else self.rng.uniform(lo, hi) + s["damage_bonus"]
-            if bonus is None and self.rng.random() * 100 < s["crit"]:
+        tries = 2 if s["family"] == "dagger" and thrown is None else 1
+        chance = 100 if thrown is not None else self.hit_chance(player, s, target)
+        total, crit, landed, glanced = 0, False, 0, 0
+        for _ in range(tries):
+            if self.rng.random() * 100 >= chance:
+                continue
+            dmg = thrown if thrown is not None else self.rng.uniform(lo, hi) + s["damage_bonus"]
+            if thrown is None and self.rng.random() * 100 < s["crit"]:
                 dmg *= 2
                 crit = True
-            if s["family"] == "spear" and target.done == 0 and bonus is None:
+            if s["family"] == "spear" and target.done == 0 and thrown is None:
                 dmg *= 1.3
-            total += max(1, round(dmg - armor))
+            dmg = round(dmg * mult - armor)
+            if dmg <= 0:
+                glanced += 1
+                continue
+            total += dmg
+            landed += 1
+        icon = ch.DAMAGE_TYPES[dtype][0]
+        if not landed:
+            if glanced:
+                self._log(f"🛡️ **{player.name}**'s {icon} blow glances off the {target.emoji} {target.name}"
+                          f"{' (it resists ' + icon + ')' if verdict == 'resist' else ''}.")
+            else:
+                self._log(f"💨 **{player.name}** {_miss_word(s['family'])} the {target.emoji} {target.name} "
+                          f"and misses. *({chance}% to hit)*")
+            if glanced:  # a plain miss teaches nothing
+                self._discover(target, dtype, verdict, player)
+            return
         target.done += total
         self._contribute(player, target)
         self._tally(player, "dealt", total)
         left = max(0, self.need(target) - target.done)
-        how = _hit_word(total, crit, s["family"], bonus is not None)
-        line = (f"⚔️ **{player.name}** {how} {target.emoji} {target.name}: **−{total}**"
-                + (" *(critical!)*" if crit else "") + (f" ({left}/{self.need(target)} left)" if left else ""))
-        if bonus is None and not target.boss and left and self.rng.random() * 100 < s["stun"]:
-            target.stunned = True
-            line += " · 😵 *dazed!*"
+        how = _hit_word(total, crit, s["family"], thrown is not None)
+        line = (f"⚔️ **{player.name}** {how} {target.emoji} {target.name}: **−{total}** {icon}"
+                + (" *(critical!)*" if crit else "")
+                + (" *(it buckles: weak spot!)*" if verdict == "weak" else "")
+                + (" *(it resists)*" if verdict == "resist" else "")
+                + (" *(one hit lands)*" if tries == 2 and landed == 1 else "")
+                + (f" ({left}/{self.need(target)} left)" if left else ""))
+        if left and thrown is None:
+            line += self._mark(s, dtype, target)
         self._log(line)
-        if s["family"] == "whip" and bonus is None:
+        self._discover(target, dtype, verdict, player)
+        if s["family"] == "whip" and thrown is None:
             others = [p for p in self.open_problems("monster") if p.pid != target.pid]
             if others:
                 other = self.rng.choice(others)
-                splash = max(1, round(total * 0.5))
+                v2 = self.verdict(other, dtype)
+                splash = max(1, round(total * 0.5 * (WEAK if v2 == "weak" else RESIST if v2 == "resist" else 1)
+                                      / mult))
                 other.done += splash
                 self._contribute(player, other)
                 self._tally(player, "dealt", splash)
                 self._log(f"〰️ …and the lash catches {other.emoji} {other.name}: **−{splash}**")
                 self._check_kill(other, player)
         self._check_kill(target, player)
+
+    def _mark(self, s, dtype, target):
+        """What a landed hit leaves behind: a daze, a bleeding wound, flames."""
+        if s["stun"] and not target.boss and self.rng.random() * 100 < s["stun"]:
+            target.stunned = True
+            return " · 😵 *dazed!*"
+        if dtype == "slash" and self.rng.random() * 100 < BLEED_CHANCE:
+            target.effects["bleed"] = EFFECT_ROUNDS["bleed"]
+            return " · 🩸 *bleeding!*"
+        if dtype == "flame" and self.rng.random() * 100 < BURN_CHANCE:
+            target.effects["burn"] = EFFECT_ROUNDS["burn"]
+            return " · 🔥 *on fire!*"
+        return ""
+
+    def _discover(self, target, dtype, verdict, player):
+        """The first hit of a kind on a weakness or resistance teaches everyone, for good."""
+        mat = self.material(target)
+        if mat is None or verdict is None:
+            return
+        known = self.exp.known.setdefault(mat.id, {})
+        if dtype in known:
+            return
+        known[dtype] = verdict
+        icon, word = ch.DAMAGE_TYPES[dtype]
+        what = f"weak to {icon} {word}" if verdict == "weak" else f"tough against {icon} {word}"
+        self._log(f"💡 **Discovery:** {mat.name} is **{what}**! *(Marked on the board for everyone.)*")
+        if player is not None:
+            ch.add_news(player, f"💡 You found out that {mat.name} is {what}.")
 
     def _check_kill(self, problem, player=None):
         if not problem.resolved and problem.done >= self.need(problem):
@@ -614,22 +785,24 @@ class Dungeon:
         cap = self.stats(patient)["max_hp"]
         healed = max(0, min(amount, cap - patient.hp))
         patient.hp += healed
+        cured = [EFFECT_WORDS[e] for e in ("bleed", "blind", "tangle") if patient.effects.pop(e, None)]
+        extra = f" · no longer {' or '.join(cured)}" if cured else ""
         if patient is player:
-            self._log(f"🩹 **{player.name}** {to_self}: **+{healed}** ({patient.hp}/{cap})")
+            self._log(f"🩹 **{player.name}** {to_self}: **+{healed}** ({patient.hp}/{cap}){extra}")
         else:
-            self._log(f"🩹 **{player.name}** {to_other} **{patient.name}**: **+{healed}** ({patient.hp}/{cap})")
+            self._log(f"🩹 **{player.name}** {to_other} **{patient.name}**: **+{healed}** ({patient.hp}/{cap}){extra}")
             ch.add_news(patient, f"🩹 {player.name} helped you (+{healed} HP).")
 
     def _skill(self, player, stat_names, lantern=False):
         s = self.stats(player)
         best = max(s[n] for n in stat_names)
-        amount = self.rng.randint(3, 5) + max(0, best - ch.BASE_STAT) * 0.6
+        amount = self.rng.randint(2, 4) + max(0, best - ch.BASE_STAT) * 0.8
         if lantern and s["offhand"] == "lantern":
             amount *= 1.5
         return max(1, round(amount))
 
     def _do_pick(self, player, target):
-        target.done += self._skill(player, ["wits"])
+        target.done += self._skill(player, [SKILL_STAT["lock"]])
         self._contribute(player, target)
         if target.done >= self.need(target):
             target.resolved = True
@@ -649,16 +822,16 @@ class Dungeon:
 
     def _do_disarm(self, player, target):
         s = self.stats(player)
-        fail = DISARM_FAIL - max(0, s["wits"] - ch.BASE_STAT) * 2
+        fail = DISARM_FAIL - max(0, s[SKILL_STAT["trap"]] - ch.BASE_STAT) * 3
         if s["offhand"] == "lantern":
             fail /= 2
         self._contribute(player, target)
         if self.rng.random() * 100 < fail:
             dmg = self._trap_damage(target, player)
             self._log(f"{target.emoji} **{player.name}** fumbles the {target.name} and it snaps shut on "
-                      f"them: **−{dmg}** ({max(0, player.hp)} HP)")
+                      f"them: **−{dmg}** ({max(0, player.hp)}/{self.stats(player)['max_hp']})")
             return
-        target.done += self._skill(player, ["wits"], lantern=True)
+        target.done += self._skill(player, [SKILL_STAT["trap"]], lantern=True)
         if target.done >= self.need(target):
             target.resolved = True
             self._log(f"✂️ **{player.name}** disarms the {target.emoji} {target.name}!")
@@ -667,7 +840,7 @@ class Dungeon:
                       f"({target.done}/{self.need(target)})")
 
     def _do_wrangle(self, player, target):
-        target.done += self._skill(player, ["might", "agility"])
+        target.done += self._skill(player, [SKILL_STAT["hazard"]])
         self._contribute(player, target)
         if target.done >= self.need(target):
             target.resolved = True
@@ -678,7 +851,7 @@ class Dungeon:
 
     def _trap_damage(self, trap, victim):
         lo, hi = self.content.obstacles[trap.ref].damage
-        dmg = self._floor_scale(self.rng.randint(lo, hi), 0.25)
+        dmg = self._floor_scale(self.rng.randint(lo, hi), 0.25) * MONSTER_DAMAGE_SCALE
         if self.stats(victim)["offhand"] == "lantern":
             dmg /= 2
         dmg = max(1, round(dmg))
@@ -692,20 +865,23 @@ class Dungeon:
         party = self.members()
         if not party:
             return
+        strikes = -(-len(party) // STRIKES_PER)  # a bigger party draws more blows
         for m in self.open_problems("monster"):
             if m.stunned:
                 m.stunned = False
                 self._log(f"😵 {m.emoji} {m.name} is too dazed to strike back.")
                 continue
-            # monsters go for whoever hit them, else anyone
-            pool = [p for p in attackers.get(m.pid, []) if p.user_id in self.exp.members] or party
-            self._strike(m, self.rng.choice(pool), guard)
+            for _ in range(strikes):
+                # monsters go for whoever hit them, else anyone still standing
+                standing = [p for p in party if p.hp > 0] or party
+                pool = [p for p in attackers.get(m.pid, []) if p in standing] or standing
+                self._strike(m, self.rng.choice(pool), guard)
         for trap in self.open_problems("trap"):
             if self.rng.random() < TRAP_CHANCE:
                 victim = self.rng.choice(party)
                 dmg = self._trap_damage(trap, victim)
                 self._log(f"{trap.emoji} The {trap.name} catches **{victim.name}**: **−{dmg}** "
-                          f"({max(0, victim.hp)} HP)")
+                          f"({max(0, victim.hp)}/{self.stats(victim)['max_hp']})")
         for hazard in self.open_problems("hazard"):
             hazard.timer -= 1
             if hazard.timer <= 0:
@@ -713,7 +889,7 @@ class Dungeon:
                 lo, hi = self.content.obstacles[hazard.ref].damage
                 hits = []
                 for p in party:
-                    dmg = max(1, round(self._floor_scale(self.rng.randint(lo, hi), 0.25)))
+                    dmg = max(1, round(self._floor_scale(self.rng.randint(lo, hi), 0.25) * MONSTER_DAMAGE_SCALE))
                     p.hp -= dmg
                     self._tally(p, "taken", dmg)
                     hits.append(f"**{p.name}** −{dmg}")
@@ -725,8 +901,10 @@ class Dungeon:
     def _strike(self, monster, player, guard):
         mdef = self.content.monsters[monster.ref]
         s = self.stats(player)
-        if self.rng.random() * 100 < s["dodge"]:
-            self._log(f"{monster.emoji} {monster.name} {mdef.verb} at **{player.name}**, who dodges!")
+        dodge = 0 if player.effects.get("tangle") else s["dodge"]
+        if self.rng.random() * 100 >= MONSTER_ACCURACY - dodge:
+            how = "who dodges!" if dodge and self.rng.random() < 0.6 else "and misses."
+            self._log(f"{monster.emoji} {monster.name} {mdef.verb} at **{player.name}**, {how}")
             return
         dmg = self._floor_scale(self.rng.randint(*mdef.damage), 0.25) * MONSTER_DAMAGE_SCALE
         note = ""
@@ -747,13 +925,62 @@ class Dungeon:
         player.hp -= dmg
         self._tally(player, "taken", dmg)
         cap = self.stats(player)["max_hp"]
+        mark = ""
+        if player.hp > 0:
+            for effect, chance in mdef.inflicts.items():
+                if self.rng.random() * 100 < chance:
+                    player.effects[effect] = EFFECT_ROUNDS[effect]
+                    if self._fresh is not None:
+                        self._fresh.add((player.user_id, effect))
+                    mark = f" · {EFFECT_ICONS[effect]} *{EFFECT_WORDS[effect]}!*"
+                    ch.add_news(player, f"{EFFECT_ICONS[effect]} {monster.name} left you {EFFECT_WORDS[effect]}.")
+                    break
         self._log(f"{monster.emoji} {monster.name} {mdef.verb}: **{player.name}** **−{dmg}**{note} "
-                  f"({max(0, player.hp)}/{cap})")
+                  f"({max(0, player.hp)}/{cap}){mark}")
 
-    def _after_round(self, player, now):
-        """Falls, once the round's blows have landed."""
-        if player.hp <= 0:
-            self._fall(player, now)
+    def _tick_effects(self):
+        """End of the round: wounds bleed, fires burn, and effects wear off."""
+        scale = 1 + 0.25 * (self.exp.room.floor - 1)
+        for m in self.open_problems("monster"):
+            for effect in ("bleed", "burn"):
+                if not m.effects.get(effect):
+                    continue
+                dmg = max(1, round((1 if effect == "bleed" else self.rng.randint(1, 2)) * scale))
+                m.done += dmg
+                left = max(0, self.need(m) - m.done)
+                verb = "bleeds" if effect == "bleed" else "burns"
+                self._log(f"{EFFECT_ICONS[effect]} The {m.emoji} {m.name} {verb}: **−{dmg}**"
+                          + (f" ({left}/{self.need(m)} left)" if left else ""))
+                m.effects[effect] -= 1
+                if m.effects[effect] <= 0:
+                    del m.effects[effect]
+                self._check_kill(m)
+                if m.resolved:
+                    break
+        for p in self.members():
+            for effect in list(p.effects):
+                if effect == "daze" or (p.user_id, effect) in self._fresh:
+                    continue  # a daze lasts until it costs you a move; new effects start next round
+                if effect == "bleed" and p.hp > 0:
+                    p.hp -= 1
+                    self._tally(p, "taken", 1)
+                    self._log(f"🩸 **{p.name}** bleeds: **−1** ({max(0, p.hp)}/{self.stats(p)['max_hp']})")
+                p.effects[effect] -= 1
+                if p.effects[effect] <= 0:
+                    del p.effects[effect]
+
+    def _wipe(self):
+        """Everyone in the fight fell: the monsters get their breath back."""
+        mended = []
+        for m in self.open_problems("monster"):
+            if m.done:
+                mended.append(f"{m.emoji} {m.name}")
+            m.done, m.stunned, m.effects = 0, False, {}
+        need = self.party_needed()
+        lick = "licks its wounds and recovers" if len(mended) == 1 else "lick their wounds and recover"
+        self._log("☠️ **Everyone in the fight has fallen.** "
+                  + (f"{', '.join(mended)} {lick}. " if mended else "")
+                  + f"Floor {self.exp.room.floor} is built for **{need}+** adventurers: bring friends.")
 
     def _fall(self, player, now):
         lost = len([i for i in player.bag() if self.content.items[i.base].slot != "consumable"])
@@ -765,6 +992,7 @@ class Dungeon:
         player.in_expedition = False
         player.hp = ch.stats(self.content, player)["max_hp"]
         player.recover_until = next_round_time(now) + ROUND_SECONDS * (FALL_ROUNDS - 1) + 60
+        player.effects = {}
         self.exp.members.remove(player.user_id)
         detail = f" (lost {lost} item{'s' if lost != 1 else ''} and {coins} coins)" if lost or coins else ""
         self._log(f"💀 **{player.name}** falls and is dragged to the infirmary{detail}.")
@@ -796,7 +1024,7 @@ class Dungeon:
                 return Result(False, "There's nothing to throw it at.")
             player.items.remove(item)
             self._attack(player, max(targets, key=lambda p: self.need(p) - p.done),
-                         bonus=self._floor_scale(base.amount, 0.25))
+                         thrown=self._floor_scale(base.amount, 0.25))
             self.store.save_player(player)  # before the room's rewards load and save them afresh
             if not self.open_problems_required():
                 self._clear_room(now)
@@ -825,13 +1053,12 @@ class Dungeon:
             inside = p.user_id in exp.members
             s = self.stats(p)
             factor = self.reward_factor(p)
-            xp = round(xp_pool * (0.5 + 0.5 * rounds / best) * (1 + s["xp"] / 100) * factor)
             coins = round(self.rng.randint(3, 8) * floor * (1 + s["coins"] / 100))
             if inside:
                 p.run_coins += coins
             else:
                 p.coins += coins  # they already went home: it's banked for them
-            levels = ch.grant_xp(p, xp)
+            xp = self._grant_xp(p, xp_pool * (0.5 + 0.5 * rounds / best))
             p.rooms_cleared += 1
             got = f"+{xp} XP, +{coins} coins"
             if room.boss or self.rng.random() * 100 < (LOOT_CHANCE + s["loot"]) * factor:
@@ -842,10 +1069,7 @@ class Dungeon:
             if factor < 1:
                 got += " (veteran: reduced rewards)"
             lines.append(f"**{p.name}** {got}")
-            ch.add_news(p, f"✨ {self.room_def().name} was cleared. Your share: {got}."
-                        + (f" 🎉 You reached level {p.level}!" if levels else ""))
-            if levels:
-                lines.append(f"🎉 **{p.name}** reached **level {p.level}**!")
+            ch.add_news(p, f"✨ {self.room_def().name} was cleared. Your share: {got}.")
             self._save_player(p)
         for p in self.members():  # everyone inside catches their breath
             cap = self.stats(p)["max_hp"]
@@ -891,12 +1115,11 @@ class Dungeon:
         elif f.boss and not exp.room.boss:
             room = self._new_room(floor, number + 1, boss=True)
         elif floor + 1 in self.content.floors:
+            self._floor_done(floor)  # first, so the new floor's room is sized for who comes back
             room = self._new_room(floor + 1, 1)
         else:
             self._victory(now)
             return
-        if room.floor != floor:
-            self._floor_done(floor)
         exp.room = room
         exp.serial += 1
         rdef = self.room_def()
@@ -935,6 +1158,7 @@ class Dungeon:
         player.coins += coins
         player.run_coins = 0
         player.in_expedition = False
+        player.effects = {}
         player.hp = ch.stats(self.content, player)["max_hp"]
         bits = []
         if moved:
@@ -986,13 +1210,17 @@ class Dungeon:
         return logs
 
 
+def _miss_word(family):
+    return {"dagger": "stabs at", "hammer": "swings at", "whip": "lashes at", "spear": "lunges at",
+            "tome": "hurls a spell at"}.get(family, "swings at")
+
+
 def _hit_word(total, crit, family, thrown):
     """MUD-style verbs that grow with the damage."""
     if thrown:
         return "hurls a fruitcake at"
-    if crit:
-        return "lands a crushing blow on"
     words = {"dagger": ("nicks", "slices", "carves into"), "hammer": ("bonks", "smashes", "flattens"),
-             "whip": ("flicks", "lashes", "rips into"), "spear": ("pokes", "skewers", "runs through")}
+             "whip": ("flicks", "lashes", "rips into"), "spear": ("pokes", "skewers", "runs through"),
+             "tome": ("singes", "scorches", "engulfs")}
     low, mid, high = words.get(family, ("swats", "hits", "pummels"))
-    return low if total <= 3 else mid if total <= 7 else high
+    return high if crit or total > 5 else mid if total > 2 else low

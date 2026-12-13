@@ -1,6 +1,6 @@
 # The Workshop Below: a Discord dungeon crawler
 
-*Design doc, draft 2 (Dec 13, 2026): rebuilt as a slow MUD, in beta. Numbers are starting points to tune in playtesting.*
+*Design doc, draft 3 (Dec 13, 2026): a slow MUD, in beta, with the combat overhaul (to-hit rolls, damage types and weaknesses, effects, minimum parties). Numbers are starting points to tune in playtesting.*
 
 ## The pitch
 
@@ -72,12 +72,45 @@ rounds, and being there each hour is what matters.
 
 ### A round
 
-1. Everyone who picked a move acts; everyone else stands around.
+1. Everyone who picked a move acts; everyone else stands around (and anyone
+   dazed loses the round).
 2. The room answers: each monster strikes whoever attacked it, or anyone in the
-   fight at random, idle or not. Traps may catch someone; hazards count down a
-   round and go off on everyone.
-3. Anyone at 0 HP falls. If the room is clear, everyone who helped gets their
-   share and the next room opens by itself.
+   fight at random, idle or not, once per 4 people in the fight. Traps may catch
+   someone; hazards count down a round and go off on everyone.
+3. Wounds bleed, fires burn, and effects wear off.
+4. Anyone at 0 HP falls. **If everyone in the fight fell, the monsters recover
+   to full.** If the room is clear, everyone who helped gets their share and the
+   next room opens by itself. Everyone who acted earns a little XP.
+
+### Combat that feels real
+
+- **Every swing rolls to hit:** 75% against an average foe, +3% per point in
+  your weapon's stat, minus the monster's evasion (nimble mice and porcelain
+  dolls are hard to hit), minus 25% while blinded or 20% while tangled; never
+  below 20% or above 95%. Monsters roll too: 80% minus your dodge.
+- **Damage types.** Weapons do 🔪 slashing (daggers, whips), 🪡 piercing
+  (spears), 🔨 crushing (hammers, fruitcake) or 🔥 flame (tomes; the Garland
+  Chain). Every monster is made of a **material** (`content/materials.yaml`)
+  that is weak to one type (×2) and resists another (×½). Monster armor takes
+  half a point per point off each hit; a hit reduced to nothing glances off.
+- **Discovery.** Weaknesses start hidden (❔ on the board). The first hit of a
+  type that lands on a weakness or resistance announces it in the log, and from
+  then on the board and the move buttons show it, for everyone, across
+  expeditions (`Expedition.known`, wiped only by a reset).
+- **Effects.** Hammers can daze (the monster skips its next strike), slashing
+  hits can open a bleeding wound (1 a round for 2 rounds), flame can set a foe
+  burning (1–2 a round for 2 rounds). Monsters inflict effects back
+  (`inflicts` in `monsters.yaml`): bleed, daze (you lose your next move), blind
+  (worse aim for 2 rounds), tangle (worse aim and no dodging for a round). A
+  bandage stops bleeding and clears blind and tangle. Effects put on you during
+  the room's answer start counting next round.
+- **Every floor is built for a minimum party** (`party` in `world.yaml`: 2, 3,
+  4). A room is sized for `max(that, people in the fight) ** 0.8`, so fewer
+  people still face a full-size room and every extra person helps. When more
+  join than a room was built for, what's left of it grows to match.
+- **A party with a bit of everything does best:** floor 1 is mostly tin (weak
+  to crushing, tough against slashing) with gingerbread, plush and paint mixed
+  in; locks want Wits, traps Agility, hazards Might.
 
 ### Floors, falls and endings
 
@@ -93,19 +126,30 @@ rounds, and being there each hour is what matters.
 
 ### Pace (simulated)
 
-With people showing up for about a third of the rounds (more in the evening), a
-room takes about 8–11 rounds, a floor a day or two, and an expedition about 4–5
-days, for 1 to 10 players (a new room scales with the party size). The knobs are
-`MONSTER_HP_SCALE`, `OBSTACLE_SCALE`, `MONSTER_DAMAGE_SCALE` and `CROWD_EXPONENT`
-in `engine/expedition.py`.
+Over 4 simulated days, with people showing up for about a third of the rounds
+(more in the evening, little at night):
+
+| Party | Rooms cleared | Reaches | Falls | Wipes |
+|---|---|---|---|---|
+| 1 (always there) | 4 | floor 2 | 5 | 5 |
+| 1 | 1–2 | floor 1 | 7 | 7 |
+| 2 (half the rounds) | 5–6 | floor 2, stalls | 7 | 3 |
+| 4 | 7 | floor 3 | 4 | 1 |
+| 4 (60% of rounds) | 13 | wins in ~4 days | 2–3 | 0 |
+| 10 | 9 | floor 3 | 8 | 0 |
+
+A floor 1 room takes about 4–8 rounds; deeper rooms more. A full expedition
+takes about a week for a party that shows up a third of the time. The knobs are
+`MONSTER_HP_SCALE`, `OBSTACLE_SCALE`, `MONSTER_DAMAGE_SCALE`, `MONSTER_ARMOR`,
+`FLOOR_GROWTH` and `PARTY_EXPONENT` in `engine/expedition.py`.
 
 ## Scaling with no cap
 
-- **Monster health** in a new room scales with the square root of how many
-  different people played in the last 6 hours. A busy server progresses at a
-  similar pace to a quiet one; a lone visitor faces normal monsters.
+- **Monster health** in a room scales with the party it's built for (never
+  less than the floor's minimum party) to the power 0.8, and the number of blows
+  monsters throw grows with the party too.
 - **Rookie's luck:** a newcomer below a floor's level fights as if they were
-  closer to it (+1 damage and +8 HP per level of difference), so anyone can help.
+  closer to it (+1 damage and +3 HP per level of difference), so anyone can help.
 - **Veterans keep full power but earn less.** Each floor has a level (floor 1:
   1, floor 2: 3, floor 3: 5). Players more than 2 levels above it earn 20% less
   XP and loot chance per extra level, down to 25%.
@@ -120,20 +164,22 @@ these cautious bots; real players who push their luck will fall more.
 
 ### Stats
 
-Everyone starts with 5 in each stat and gets **3 points per level** to spend
-freely.
+Small numbers that grow fast. Everyone starts with 3 in each stat and **10 HP**,
+and gets **3 points per level** to spend freely.
 
 | Stat | Does |
 |---|---|
-| **Might** | Melee damage, breaking armor and doors, carry weight |
-| **Agility** | Dodge, crits, acting first, sneaking past problems |
-| **Wits** | Spells (tomes), picking locks, spotting and disarming traps |
-| **Vitality** | Max HP (20 + 4 per point) |
+| **Might** | Hammers and spears hit harder and truer; wrangling hazards |
+| **Agility** | Daggers and whips hit harder and truer; dodge, crits; disarming traps |
+| **Wits** | Tomes (spells) hit harder and truer; bandaging; picking locks |
+| **Vitality** | Max HP (4 + 2 per point, + 1 per level) |
 
 ### Levels
 
-- **XP to the next level** is `100 × level`.
-- You earn XP from problems you helped solve, scaled by your share of the work.
+- **XP to the next level** is `25 × level`: about level 2 in your first room,
+  level 3–4 by the end of floor 1.
+- You earn a little XP for every round you act, and more from rooms you helped
+  clear, scaled by your share of the work. Level-ups are announced in the log.
 - Level cap: 20 for Season 1.
 
 ### Gear decides your playstyle

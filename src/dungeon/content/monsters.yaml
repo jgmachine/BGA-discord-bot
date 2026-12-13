@@ -1,5 +1,9 @@
 # Monsters. Stats are for floor 1; deeper floors scale them up.
-# damage is per tick, before scaling for crowds and armor.
+# hp and damage are before scaling for the party and the floor.
+# material: what it's made of (materials.yaml): sets what it's weak to and what it resists.
+# evasion: % taken off everyone's chance to hit it.
+# inflicts: {effect: % chance per hit}. Effects: bleed (1 a round for 2 rounds),
+#   daze (lose your next move), blind (worse aim for 2 rounds), tangle (worse aim and no dodging for a round).
 
 wind-up-soldier:
   name: Wind-up Soldier
@@ -9,6 +13,9 @@ wind-up-soldier:
   hp: 12
   damage: [2, 4]
   armor: 0
+  material: tin
+  evasion: 5
+  inflicts: {bleed: 20}
   xp: 10
   verb: jabs with a tin bayonet
   art: monsters/wind-up-soldier
@@ -22,6 +29,9 @@ gingerbread-grunt:
   hp: 16
   damage: [2, 5]
   armor: 0
+  material: gingerbread
+  evasion: 0
+  inflicts: {daze: 15}
   xp: 12
   verb: headbutts with a gumdrop forehead
   art: monsters/gingerbread-grunt
@@ -35,6 +45,9 @@ clockwork-mice:
   hp: 10
   damage: [3, 5]
   armor: 0
+  material: tin
+  evasion: 20
+  inflicts: {bleed: 25}
   xp: 10
   verb: swarm and nibble
   art: monsters/clockwork-mice
@@ -48,6 +61,9 @@ feral-teddy:
   hp: 20
   damage: [3, 5]
   armor: 1
+  material: plush
+  evasion: 0
+  inflicts: {daze: 20}
   xp: 14
   verb: hugs too hard
   art: monsters/feral-teddy
@@ -61,6 +77,9 @@ paint-imp:
   hp: 14
   damage: [3, 6]
   armor: 0
+  material: paint
+  evasion: 10
+  inflicts: {blind: 40}
   xp: 14
   verb: flings scalding candy-apple paint
   art: monsters/paint-imp
@@ -74,6 +93,9 @@ tinsel-serpent:
   hp: 18
   damage: [3, 6]
   armor: 1
+  material: tinsel
+  evasion: 10
+  inflicts: {tangle: 35}
   xp: 16
   verb: coils and squeezes
   art: monsters/tinsel-serpent
@@ -87,6 +109,9 @@ rogue-rocking-horse:
   hp: 24
   damage: [4, 7]
   armor: 2
+  material: wood
+  evasion: 0
+  inflicts: {daze: 25}
   xp: 18
   verb: rocks forward and tramples
   art: monsters/rogue-rocking-horse
@@ -100,6 +125,9 @@ runaway-toy-train:
   hp: 26
   damage: [5, 8]
   armor: 3
+  material: tin
+  evasion: 0
+  inflicts: {daze: 30}
   xp: 22
   verb: barrels through at full steam
   art: monsters/runaway-toy-train
@@ -113,6 +141,9 @@ marionette-elf:
   hp: 22
   damage: [4, 7]
   armor: 1
+  material: strings
+  evasion: 15
+  inflicts: {bleed: 30}
   xp: 20
   verb: lurches on its strings and slashes
   art: monsters/marionette-elf
@@ -126,6 +157,9 @@ ginger-snapper:
   hp: 36
   damage: [5, 8]
   armor: 2
+  material: gingerbread
+  evasion: 5
+  inflicts: {bleed: 30}
   xp: 34
   verb: snaps with a jaw of broken candy
   art: monsters/ginger-snapper
@@ -139,6 +173,9 @@ porcelain-doll:
   hp: 20
   damage: [5, 9]
   armor: 2
+  material: porcelain
+  evasion: 20
+  inflicts: {bleed: 35}
   xp: 24
   verb: tilts its head and cuts with a cracked hand
   art: monsters/porcelain-doll
@@ -153,6 +190,9 @@ nutcracker-sentry:
   hp: 90
   damage: [6, 10]
   armor: 3
+  material: wood
+  evasion: 0
+  inflicts: {daze: 30}
   xp: 120
   verb: brings its great jaw down
   art: monsters/nutcracker-sentry

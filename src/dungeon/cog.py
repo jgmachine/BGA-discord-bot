@@ -22,8 +22,8 @@ logger = logging.getLogger("dungeon")
 NO_PINGS = discord.AllowedMentions.none()
 BUMP_COOLDOWN = 20        # seconds between moving the room board back to the bottom
 BURIED_REPOST = 10 * 60   # chat this long below the board brings it back down even if nothing changed
-LAYOUT_FORMAT = "mud1"    # the slow-MUD room board
-DATA_VERSION = "mud1"     # bump to wipe the dungeon once (characters and expedition)
+LAYOUT_FORMAT = "mud2"    # the slow-MUD room board, with weaknesses and the countdown up top
+DATA_VERSION = "mud2"     # bump to wipe the dungeon once (characters and expedition): mud2 is the combat overhaul
 STAT_BUTTONS = (("might", "💪"), ("agility", "🏃"), ("wits", "🧠"), ("vitality", "❤️"))
 
 
@@ -73,6 +73,7 @@ class DungeonCog(commands.Cog):
                 self.dungeon.tick(now)
                 logs = self.dungeon.take_logs() if self.dungeon.exp else []
             await self.post_beta()
+            await self.post_combat()
             await self.post_notices()
             channel = self.channel()
             for log in logs:  # each round's story, then the board moves below it
@@ -158,6 +159,18 @@ class DungeonCog(commands.Cog):
             logger.info("🛠️ Posted the dungeon beta announcement")
         except discord.HTTPException:
             logger.exception("Dungeon beta announcement failed (not retried)")
+
+    async def post_combat(self):
+        """The one-time "combat overhaul" post. Production only, claimed before sending."""
+        channel = self.channel()
+        if channel is None or self.state("combat_posted") or not announcements.should_announce():
+            return
+        self.set_state("combat_posted", str(int(time.time())))
+        try:
+            await channel.send(view=render.combat_announcement(), allowed_mentions=NO_PINGS)
+            logger.info("⚔️ Posted the dungeon combat overhaul announcement")
+        except discord.HTTPException:
+            logger.exception("Dungeon combat announcement failed (not retried)")
 
     async def post_notices(self):
         channel = self.channel()

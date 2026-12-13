@@ -1,16 +1,26 @@
-"""Adventurers and their gear: stats, item rolls, leveling and Warmth."""
+"""Adventurers and their gear: stats, item rolls and leveling.
+
+Small numbers that grow fast: a new adventurer has 10 HP and low stats, levels up
+within a fight or two, and spends 3 points a level. Each stat has a job:
+- Might: hammers and spears hit harder and truer; wrangling hazards.
+- Agility: daggers and whips; dodging and critical hits; disarming traps.
+- Wits: tomes (spells); bandaging; picking locks.
+- Vitality: HP.
+"""
 import math
 from dataclasses import asdict, dataclass, field
 
 from .content import EQUIP_SLOTS
 
 # --- tuning ------------------------------------------------------------------
-BASE_STAT = 5
+BASE_STAT = 3
 POINTS_PER_LEVEL = 3
 LEVEL_CAP = 20
-BASE_HP = 20
-HP_PER_VITALITY = 4
-HP_PER_LEVEL = 2
+BASE_HP = 4                   # + Vitality x 2: a new adventurer has 10 HP
+HP_PER_VITALITY = 2
+HP_PER_LEVEL = 1
+BASE_ACCURACY = 75            # % to hit an average foe; +3 per point of your weapon's stat
+XP_PER_LEVEL = 25             # level n -> n+1 takes this x n
 BASE_WARMTH = 10
 WARMTH_REGEN_SECONDS = 20 * 60
 REST_FULL_SECONDS = 60 * 60   # resting brings HP from 0 to full in this long
@@ -29,7 +39,12 @@ SCALING_MODS = {"might", "agility", "wits", "vitality", "damage", "armor", "hp",
 # Weapon family -> the stat that powers it.
 FAMILY_STAT = {"dagger": "agility", "hammer": "might", "whip": "agility",
                "spear": "might", "tome": "wits", None: "might"}
-UNARMED_DAMAGE = (1, 3)
+# Weapon family -> the kind of damage it does (an item can override it).
+FAMILY_TYPE = {"dagger": "slash", "whip": "slash", "spear": "pierce", "hammer": "crush",
+               "tome": "flame", None: "crush"}
+DAMAGE_TYPES = {"slash": ("🔪", "slashing"), "pierce": ("🪡", "piercing"),
+                "crush": ("🔨", "crushing"), "flame": ("🔥", "flame")}
+UNARMED_DAMAGE = (1, 2)
 
 
 @dataclass
@@ -73,6 +88,7 @@ class Player:
     news: list = field(default_factory=list)  # "since you last looked" notes, shown on the next visit
     tally: dict = field(default_factory=dict)  # rounds fought, damage dealt/taken since you last looked
     recover_until: float = 0.0  # in the infirmary until then (after falling)
+    effects: dict = field(default_factory=dict)  # bleed/daze/blind/tangle -> rounds left
 
     # -- serialization --
     def to_dict(self):
@@ -174,7 +190,8 @@ def item_summary(content, item):
     parts = []
     if base.slot == "weapon":
         lo, hi = weapon_damage(content, item)
-        parts.append(f"{base.family} {lo}–{hi} dmg")
+        emoji, _ = DAMAGE_TYPES[base.dtype or FAMILY_TYPE[base.family]]
+        parts.append(f"{base.family} {emoji} {lo}–{hi} dmg")
     elif base.slot == "offhand":
         parts.append(base.family)
     elif base.slot == "consumable":
@@ -238,19 +255,24 @@ def stats(content, player, auras=None):
     offhand = player.equipped("offhand")
     family = content.items[weapon.base].family if weapon else None
     off_family = content.items[offhand.base].family if offhand else None
+    wbase = content.items[weapon.base] if weapon else None
+    main = s[FAMILY_STAT[family]] - BASE_STAT  # points in your weapon's stat
+    agi = s["agility"] - BASE_STAT
     s.update(
         max_hp=max(1, BASE_HP + HP_PER_VITALITY * s["vitality"]
                    + HP_PER_LEVEL * (player.level - 1) + mods.get("hp", 0)),
         armor=max(0, mods.get("armor", 0)),
         damage=weapon_damage(content, weapon),
-        damage_bonus=max(0.0, (s[FAMILY_STAT[family]] - BASE_STAT) * 0.6) + mods.get("damage", 0),
+        damage_bonus=max(0.0, main * 0.5) + mods.get("damage", 0),
+        dtype=(wbase.dtype if wbase and wbase.dtype else FAMILY_TYPE[family]),
+        accuracy=BASE_ACCURACY + 3 * main,
         family=family,
         offhand=off_family,
         block=content.items[offhand.base].block if offhand else 0.0,
-        crit=min(50, s["agility"] + mods.get("crit", 0)),
-        dodge=min(40, 2 * s["agility"] - 5 + mods.get("dodge", 0)),
+        crit=max(0, min(40, 4 + 2 * agi + mods.get("crit", 0))),
+        dodge=max(0, min(40, 5 + 3 * agi + mods.get("dodge", 0))),
         stun=mods.get("stun", 0) + (25 if family == "hammer" else 0),
-        heal=5 + s["wits"] * 0.6 + mods.get("heal", 0),
+        heal=3 + max(0, s["wits"] - BASE_STAT) * 0.6 + mods.get("heal", 0),
         coins=mods.get("coins", 0),
         xp=mods.get("xp", 0),
         loot=mods.get("loot", 0),
@@ -263,7 +285,7 @@ def stats(content, player, auras=None):
 # --- progression -------------------------------------------------------------
 
 def xp_to_next(level):
-    return 100 * level
+    return XP_PER_LEVEL * level
 
 
 def grant_xp(player, amount):

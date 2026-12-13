@@ -27,10 +27,15 @@ def crowded_room(seed):
         kind = rng.choice(list(REFS))
         d.exp.room.problems.append(ex.Problem(
             pid=500 + k, kind=kind, ref=REFS[kind], name="A Very Long Monster Name Indeed " * 2, emoji="🎎",
-            size=999, timer=3, boss=rng.random() < .2, resolved=rng.random() < .3))
+            size=999, timer=3, boss=rng.random() < .2, resolved=rng.random() < .3,
+            stunned=rng.random() < .3, effects={"bleed": 2, "burn": 1} if rng.random() < .5 else {}))
+    if rng.random() < .5:  # everything found out: the longest weakness lines
+        d.exp.known = {m: {mat.weak: "weak", mat.resist: "resist"} for m, mat in CONTENT.materials.items()}
     for uid in range(1, rng.randint(1, 60)):
         p = ch.new_player(CONTENT, uid, "Ꮇ" * 32, "workshop-hammer", NOW)
         p.hp = rng.randint(1, 40)
+        if rng.random() < .5:
+            p.effects = {"bleed": 2, "daze": 1, "blind": 2, "tangle": 1}
         for _ in range(rng.randint(0, 6)):
             p.add_item(ch.Item(id=0, base=rng.choice(["eggnog", "fruitcake", "hot-cocoa"]), location="bag"))
         ch.add_news(p, "x" * 300)
