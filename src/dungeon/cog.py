@@ -1,5 +1,6 @@
-"""Discord layer for The Workshop Below: the shared room message, private turn panels,
-character panels and the housekeeping loop. The game rules live in engine/."""
+"""Discord layer for The Workshop Below: the room board, round logs, private orders
+panels, character sheets and the loop that runs rounds on the hour. The game rules
+live in engine/."""
 import asyncio
 import logging
 import time
@@ -14,14 +15,15 @@ from src.config import Config
 from . import render
 from .db import DungeonDatabase, SqliteStore
 from .engine import characters as ch
-from .engine import expedition as ex
 from .engine.content import load_content, validate
-from .engine.expedition import Dungeon, Result
+from .engine.expedition import Dungeon
 
 logger = logging.getLogger("dungeon")
 NO_PINGS = discord.AllowedMentions.none()
-BUMP_COOLDOWN = 20   # seconds between moving the room message back to the bottom
-LAYOUT_FORMAT = "v2"  # Discord's Components V2 layout
+BUMP_COOLDOWN = 20        # seconds between moving the room board back to the bottom
+BURIED_REPOST = 10 * 60   # chat this long below the board brings it back down even if nothing changed
+LAYOUT_FORMAT = "mud1"    # the slow-MUD room board
+DATA_VERSION = "mud1"     # bump to wipe the dungeon once (characters and expedition)
 STAT_BUTTONS = (("might", "💪"), ("agility", "🏃"), ("wits", "🧠"), ("vitality", "❤️"))
 
 
@@ -31,17 +33,21 @@ class DungeonCog(commands.Cog):
         self.channel_id = config.dungeon_channel_id
         self.db = DungeonDatabase(config.database_path)
         self.db.create_tables()
+        if self.db.get_state("data_version") != DATA_VERSION:
+            # A new version of the game that old saves don't fit: everyone starts fresh, once.
+            self.db.reset_game()
+            self.db.set_state("data_version", DATA_VERSION)
+            logger.info(f"🧹 Dungeon reset for version {DATA_VERSION}")
         self.content = load_content()
         problems = validate(self.content)
         if problems:
             logger.error(f"Dungeon content problems: {problems}")
         self.dungeon = Dungeon(self.content, SqliteStore(self.db))
         self.lock = asyncio.Lock()
-        self.message = None  # the current expedition message
-        self.buried = False  # other messages have been posted below it since it was sent
+        self.message = None   # the room board
+        self.buried_at = 0.0  # when something was first posted below the board (0 = it's at the bottom)
         self.last_bump = 0.0
-        self.snapshot = None  # who's here and what's in effect, to refresh the message as that changes
-        self._state = {}     # dungeon_state values cached in memory, so the 2s loop doesn't hit the DB
+        self._state = {}      # dungeon_state values cached in memory, so the 2s loop doesn't hit the DB
 
     def state(self, key):
         if key not in self._state:
@@ -58,21 +64,21 @@ class DungeonCog(commands.Cog):
     async def cog_unload(self):
         self.loop.cancel()
 
-    # --- the shared message ----------------------------------------------------
+    # --- the loop: rounds, logs, the board ---------------------------------------
     @tasks.loop(seconds=2)
     async def loop(self):
         try:
             now = time.time()
             async with self.lock:
-                d = self.dungeon
-                d.tick(now)
-                snap = self.presence_snapshot(now)
-                if snap != self.snapshot:
-                    self.snapshot = snap
-                    d.dirty = True
-            await self.post_opening()
-            await self.post_notices()  # before the room message, so a new room lands below them
-            await self.sync_message()
+                self.dungeon.tick(now)
+                logs = self.dungeon.take_logs() if self.dungeon.exp else []
+            await self.post_beta()
+            await self.post_notices()
+            channel = self.channel()
+            for log in logs:  # each round's story, then the board moves below it
+                if channel is not None:
+                    await channel.send(view=render.round_log_view(self.dungeon, log), allowed_mentions=NO_PINGS)
+            await self.sync_message(repost=bool(logs))
         except Exception:
             logger.exception("Dungeon loop failed")
 
@@ -83,20 +89,16 @@ class DungeonCog(commands.Cog):
     def channel(self):
         return self.bot.get_channel(self.channel_id)
 
-    def presence_snapshot(self, now):
-        d = self.dungeon
-        if d.exp is None or not d.exp.active:
-            return None
-        tuned = sum(1 for t in d.exp.room.seen.values() if now - t < ex.HARMONY_SECONDS)
-        return (tuple(d.present_ids(now)), bool(d.guard_info(now)), tuned)
-
     @commands.Cog.listener()
     async def on_message(self, message):
-        """Anything posted below the room message pushes it up; the next update brings it back down."""
+        """Anything posted below the board pushes it up; it comes back down before long."""
         if message.channel.id == self.channel_id and (self.message is None or message.id != self.message.id):
-            self.buried = True
+            if not self.buried_at:
+                self.buried_at = time.time()
 
-    async def sync_message(self):
+    async def sync_message(self, repost=False):
+        """Keep the room board current: edit it in place, or post it afresh at the bottom
+        after a round, for a new room, or when chat has buried it."""
         d = self.dungeon
         channel = self.channel()
         if channel is None or d.exp is None:
@@ -104,84 +106,65 @@ class DungeonCog(commands.Cog):
         now = time.time()
         serial = str(d.exp.serial)
         message_id = self.state("message_id")
-        # Messages from before the new layout are embeds, which can't be edited into it: replace those.
-        current = self.state("message_format") == LAYOUT_FORMAT
-        same_room = message_id and current and self.state("message_serial") == serial
-        if same_room and not d.dirty:
+        fresh = (repost or not message_id or self.state("message_format") != LAYOUT_FORMAT
+                 or self.state("message_serial") != serial)
+        buried = self.buried_at and (d.dirty or now - self.buried_at >= BURIED_REPOST)
+        if not fresh and buried and now - self.last_bump >= BUMP_COOLDOWN:
+            fresh = True
+            self.last_bump = now
+        if not fresh and not d.dirty:
             return
-        if same_room and (self.message is None or str(self.message.id) != message_id):
+        if message_id and (self.message is None or str(self.message.id) != message_id):
             try:
                 self.message = await channel.fetch_message(int(message_id))
             except discord.NotFound:
-                logger.info("Dungeon message was deleted; posting a new one")
-                same_room = False
-        bump = same_room and self.buried and now - self.last_bump >= BUMP_COOLDOWN
-        async with self.lock:
-            keep = same_room and not bump
-            attached = {a.filename.rsplit(".", 1)[0] for a in self.message.attachments} if keep else None
-            view = render.room_layout(d, now, attached)
-            files = [] if keep else render.room_files(d)
-            d.dirty = False
-        if keep:
+                self.message, fresh = None, True
+        if not fresh:
+            async with self.lock:
+                attached = {a.filename.rsplit(".", 1)[0] for a in self.message.attachments}
+                view = render.room_layout(d, now, attached)
+                d.dirty = False
             try:
                 await self.message.edit(view=view)
                 return
             except discord.NotFound:
-                logger.info("Dungeon message was deleted; posting a new one")
-                async with self.lock:
-                    view = render.room_layout(d, now)
-                    files = render.room_files(d)
-        elif bump:
-            try:  # chat pushed the battle up: bring it back to the bottom
+                self.message = None
+        async with self.lock:
+            view = render.room_layout(d, now)
+            files = render.room_files(d)
+            d.dirty = False
+        if self.message is not None:
+            try:
                 await self.message.delete()
             except discord.HTTPException:
                 pass
-            self.last_bump = now
-        elif message_id:
-            await self.retire(channel, message_id, current)
         self.message = await channel.send(view=view, files=files, allowed_mentions=NO_PINGS)
-        self.buried = False
+        self.buried_at = 0.0
         self.set_state("message_id", str(self.message.id))
         self.set_state("message_serial", serial)
         self.set_state("message_format", LAYOUT_FORMAT)
 
-    async def retire(self, channel, message_id, current):
-        """Shrink the previous room's message to a one-line summary (or, for an old
-        embed message, just drop its buttons)."""
-        try:
-            old = self.message if (self.message and str(self.message.id) == message_id) \
-                else await channel.fetch_message(int(message_id))
-            if not current:
-                await old.edit(view=None)
-                return
-            serial = self.state("message_serial")
-            text = self.dungeon.summary_for(int(serial)) if serial else None
-            keep = [a for a in old.attachments if a.filename == "room.webp"]
-            await old.edit(view=render.summary_layout(text or "*The party moved on.*", bool(keep)),
-                           attachments=keep)
-        except discord.HTTPException:
-            logger.exception("Couldn't retire the previous dungeon message")
-
-    async def post_opening(self):
-        """The one-time "the dungeon is open" post, ahead of the first expedition message.
-        Production only, and claimed before sending so it can never post twice."""
+    async def post_beta(self):
+        """The one-time "rebuilt as a slow MUD (beta)" post. Production only, and claimed
+        before sending so it can never post twice."""
         channel = self.channel()
-        if channel is None or self.state("opening_posted") or not announcements.should_announce():
+        if channel is None or self.state("beta_posted") or not announcements.should_announce():
             return
-        self.set_state("opening_posted", str(int(time.time())))
-        embed, files = render.opening_embed(self.content)
+        self.set_state("beta_posted", str(int(time.time())))
+        self.set_state("opening_posted", self.state("opening_posted") or "superseded")
+        view, files = render.beta_announcement(self.content)
         try:
-            await channel.send(embed=embed, files=files, allowed_mentions=NO_PINGS)
-            logger.info("🕯️ Posted the dungeon opening announcement")
+            await channel.send(view=view, files=files, allowed_mentions=NO_PINGS)
+            logger.info("🛠️ Posted the dungeon beta announcement")
         except discord.HTTPException:
-            logger.exception("Dungeon opening announcement failed (not retried)")
+            logger.exception("Dungeon beta announcement failed (not retried)")
 
     async def post_notices(self):
         channel = self.channel()
         while self.dungeon.notices and channel is not None:
             await channel.send(self.dungeon.notices.pop(0), allowed_mentions=NO_PINGS)
 
-    # --- buttons on the shared message -------------------------------------
+    # --- buttons -----------------------------------------------------------------
     @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction):
         if interaction.type != discord.InteractionType.component:
@@ -198,31 +181,33 @@ class DungeonCog(commands.Cog):
                                                         ephemeral=True)
 
     async def handle(self, interaction, cid):
-        """Public buttons ("dgn:a:...") open your private turn panel; panel buttons
-        ("dgn:p:...") update it in place."""
+        """The board's button opens your private panel; moves picked there ("dgn:o:" buttons,
+        the "dgn:h" help dropdown) and drinks ("dgn:pu:") update it in place."""
         user = interaction.user
         now = time.time()
         d = self.dungeon
         if cid == "dgn:me":
             await self.open_panel(interaction)
             return
-        in_panel = cid.startswith(("dgn:p:", "dgn:pu:")) or cid == "dgn:pleave"
+        in_panel = cid.startswith(("dgn:o:", "dgn:pu:")) or cid == "dgn:h"
         async with self.lock:
-            if cid.startswith(("dgn:a:", "dgn:p:")):
-                result = d.act(user.id, user.display_name, cid.split(":", 2)[2], now)
-            elif cid == "dgn:s":  # the "more to deal with" dropdown
-                result = d.act(user.id, user.display_name, interaction.data["values"][0], now)
+            if d.player(user.id) is None:
+                result = None
+            elif cid.startswith("dgn:o:"):
+                result = d.set_order(user.id, user.display_name, cid[len("dgn:o:"):], now)
+            elif cid == "dgn:h":  # the "help a teammate" dropdown
+                result = d.set_order(user.id, user.display_name, interaction.data["values"][0], now)
             elif cid.startswith("dgn:pu:"):
                 result = d.use_item(user.id, int(cid[len("dgn:pu:"):]), now)
-            elif cid in ("dgn:leave", "dgn:pleave"):
-                result = d.leave(user.id, now)
-            elif cid in ("dgn:onward", "dgn:new"):  # buttons on messages from older versions
-                result = Result(False, "Rooms open by themselves now, and new expeditions start on their own.")
-            else:
-                return
+            else:  # "dgn:open", and any button on a board from an older version
+                result = None
             player = d.player(user.id)
-            view = render.turn_panel(d, player, result.message, now) if player else None
-        if result.needs_character or view is None:
+            if player is None:
+                view = None
+            else:
+                view = render.orders_panel(d, player, result.message if result else None, now)
+                d.store.save_player(player)  # the panel showed (and cleared) their news
+        if view is None:
             await self.open_panel(interaction)
         elif in_panel:
             await interaction.response.edit_message(view=view)
@@ -267,7 +252,7 @@ class StarterView(discord.ui.View):
                 store.save_player(ch.new_player(self.cog.content, interaction.user.id,
                                                 interaction.user.display_name, starter, time.time()))
         await self.cog.refresh_panel(
-            interaction, note="Welcome, adventurer! Close this and pick an action on the dungeon message to join in.")
+            interaction, note="Welcome, adventurer! Close this and press ⚔️ Pick your move on the room board.")
 
 
 class CharacterView(discord.ui.View):

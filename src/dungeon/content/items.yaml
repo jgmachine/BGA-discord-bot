@@ -219,7 +219,7 @@ candle-stub-lantern:
   name: Candle-Stub Lantern
   slot: offhand
   family: lantern
-  mods: {wits: 1, warmth: 1}
+  mods: {wits: 1, hp: 4}
   value: 8
   weight: 5
   floors: [1, 2, 3]
@@ -238,7 +238,7 @@ thermos-of-cocoa:
   name: Thermos of Cocoa
   slot: offhand
   family: flask
-  mods: {heal: 2, warmth: 1}
+  mods: {heal: 2, hp: 4}
   value: 10
   weight: 5
   floors: [1, 2, 3]
@@ -462,12 +462,12 @@ peppermint-bark:
 hot-cocoa:
   name: Hot Cocoa
   slot: consumable
-  effect: warmth
-  amount: 4
+  effect: heal
+  amount: 22
   value: 4
   weight: 7
   floors: [1, 2, 3]
-  flavor: Marshmallows included. Restores 4 Warmth.
+  flavor: Marshmallows included. Warms you right through. Heals a lot.
 
 fruitcake:
   name: Fruitcake
