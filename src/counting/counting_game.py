@@ -71,7 +71,7 @@ class CountingGame(commands.Cog):
         return christmas.in_season()
 
     def _correct_reaction(self):
-        return random.choice(christmas.CORRECT_REACTIONS) if self._festive() else "✅"
+        return random.choice(christmas.CORRECT_REACTIONS) if self._festive() else "🦆"
 
     def _wrong_reaction(self):
         return christmas.WRONG_REACTION if self._festive() else self._get_random_negative_emoji()
