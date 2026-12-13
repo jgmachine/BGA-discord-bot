@@ -49,6 +49,9 @@ class CountingDatabase(BaseDatabase):
                 won_at INTEGER
             )
         ''')
+        # kind: "win" (hit a hidden number) or "pear" (day 1's bonus pear tree)
+        if 'kind' not in [row[1] for row in self._execute("PRAGMA table_info(xmas_gifts)")]:
+            self._execute("ALTER TABLE xmas_gifts ADD COLUMN kind TEXT NOT NULL DEFAULT 'win'")
         self._execute('''
             CREATE TABLE IF NOT EXISTS xmas_counts (
                 user_id INTEGER PRIMARY KEY,
@@ -76,12 +79,46 @@ class CountingDatabase(BaseDatabase):
             "INSERT OR REPLACE INTO counting_round (id, data) VALUES (1, ?)", (data,)
         )
 
-    def add_gift(self, user_id, day, qty):
+    def add_gift(self, user_id, day, qty, kind="win"):
         self._execute(
-            "INSERT INTO xmas_gifts (user_id, day, qty, won_at) "
-            "VALUES (?, ?, ?, strftime('%s','now'))",
-            (user_id, day, qty),
+            "INSERT INTO xmas_gifts (user_id, day, qty, won_at, kind) "
+            "VALUES (?, ?, ?, strftime('%s','now'), ?)",
+            (user_id, day, qty, kind),
         )
+
+    def season_standings(self, limit=15):
+        """The 12 Days scoreboard, kept apart from all-time wins:
+        [(user_id, gifts, wins, "days with gifts" comma list)], most gifts first."""
+        return self._execute(
+            "SELECT user_id, SUM(qty) AS gifts, SUM(kind = 'win') AS wins, "
+            "GROUP_CONCAT(DISTINCT day) FROM xmas_gifts "
+            "GROUP BY user_id ORDER BY gifts DESC, wins DESC, MIN(won_at) LIMIT ?",
+            (limit,),
+        ) or []
+
+    def badges(self):
+        """{user_id: set of event days they won a gift on}: the 12 Days badges."""
+        found = {}
+        for user_id, day in self._execute("SELECT DISTINCT user_id, day FROM xmas_gifts") or []:
+            found.setdefault(user_id, set()).add(day)
+        return found
+
+    def has_badge(self, user_id, day):
+        return bool(self._execute(
+            "SELECT 1 FROM xmas_gifts WHERE user_id = ? AND day = ? LIMIT 1", (user_id, day)))
+
+    def player_score(self, user_id):
+        """(all-time wins, streak, rank on the all-time board, players on it)."""
+        row = self._execute(
+            "SELECT wins, win_streak FROM counting_game_scores WHERE user_id = ?", (user_id,))
+        wins, streak = tuple(row[0]) if row else (0, 0)
+        above = self._execute(
+            "SELECT COUNT(*) FROM counting_game_scores WHERE wins > ?", (wins,))[0][0]
+        players = self._execute("SELECT COUNT(*) FROM counting_game_scores")[0][0]
+        return wins, streak, above + 1, players
+
+    def total_wins(self):
+        return self._execute("SELECT COALESCE(SUM(wins), 0) FROM counting_game_scores")[0][0]
 
     def gift_total(self, user_id):
         results = self._execute(
