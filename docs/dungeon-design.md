@@ -1,12 +1,12 @@
 # The Workshop Below: a Discord dungeon crawler
 
-*Design doc, draft 1 (Dec 13, 2026). Numbers are starting points to tune in playtesting.*
+*Design doc, draft 2 (Dec 13, 2026): rebuilt as a slow MUD, in beta. Numbers are starting points to tune in playtesting.*
 
 ## The pitch
 
-Something went wrong beneath the North Pole. In **#the-dungeon**, anyone can drop
-into a shared expedition at any moment, fight alongside whoever else is down
-there, grab loot, and climb back out before the cold gets them. No classes: your
+Something went wrong beneath the North Pole. In **#the-dungeon**, a shared expedition
+fights its way down one round an hour, like an old MUD: you pick your move, the
+hour strikes, and the channel gets the story of the round, every blow both ways. No classes: your
 gear and how you spend your stats decide how you play. It's a roguelite: the
 floors are random and runs are risky, but your level and stash carry over.
 
@@ -28,73 +28,76 @@ can reskin it.
 Zones unlock as **content drops** ("the next floor has opened…") so the channel
 has moments to look forward to.
 
-## How a session plays: built for drop-in, asynchronous play
+## How it plays: a slow MUD you have to show up for
 
-Most visits are short and alone: someone sees the channel light up, plays for a
-few minutes and leaves. Sometimes, mostly in the evening, a few people overlap.
-The game works for the lone visitor and makes the overlaps feel special, and it
-never makes anyone wait for anyone.
+The first version was instant: every click was a whole turn, so you could click
+as fast as you liked. It didn't feel like a game. Now the world moves in hourly
+rounds, and being there each hour is what matters.
 
 **Principles**
 
-1. **Nothing happens to you while you're away.** Time only moves when someone
-   acts, and only the person acting takes risks.
-2. **Every click is a whole turn.** You act and the room answers at once.
-3. **Cooperation lasts in real time**, not in a shared 90-second window.
-4. **Overlapping is a bonus, never a requirement.**
-5. **Risk is personal push-your-luck:** "8 HP and a rare in my bag. One more swing?"
+1. **One round an hour, on the hour.** Nothing happens between rounds except
+   drinking eggnog or throwing fruitcake.
+2. **One move per round.** You pick it any time before the hour; it counts for
+   that round only. Miss a round and your character stands around.
+3. **Once you join a floor, you're in until it's done.** No running home. Idle
+   people can still be hit, so teammates look after each other.
+4. **Every round is posted in the channel**, blows both ways, so anyone can
+   scroll back and read how the fight went.
 
-### The shared front line
+### The room board
 
-- There is **one expedition at a time**. Each room is a message in the dungeon
-  channel showing its art, its problems with their buttons, who's here now,
-  what's in effect and the story feed.
-- **Everyone's work adds up.** Monsters have one shared health pool; hits from
-  people an hour apart all count. When a room is cleared, **the next room opens
-  by itself**, and the old room's message shrinks to a one-line summary.
-- **Your private panel:** any button on the room message opens your own panel
-  (only you see it) with what just happened to you, your HP, and your moves.
-  Clicking there updates the same panel.
-- **The room message stays at the bottom.** If chat pushes it up, the next
-  update moves it back down (at most every 20 seconds).
+- There is **one expedition at a time**, and its **room board** sits at the
+  bottom of the channel: the room's art, its problems, the countdown to the next
+  round ("Round 8 in 23 minutes · 2 of 3 ready"), and who's in the fight with
+  their HP and move (✅ picked, 💤 not yet).
+- **Pick your move** opens your private panel: what happened to you since you
+  last looked, your HP and bag, and the moves you can pick. Picking edits the
+  same panel.
+- After each round the bot posts that round's log and moves the board below it.
+  If chat buries the board, it comes back down when something changes (or after
+  10 minutes).
 
-### A turn
+### Moves
 
-- **Attack:** you hit, and the monster you hit strikes back at once.
-- **Other actions** (pick a lock, disarm, wrangle, guard, patch up): there's a
-  50% chance some monster strikes back.
-- **Traps** have a 30% chance to catch whoever acts, until someone disarms them.
-- **Hazards count actions, not minutes.** The Jack-in-the-Box goes off after so
-  many actions in the room, on whoever is acting and anyone nearby (acted in the
-  last 2 minutes).
+- **Attack** a monster, **pick** a lock, **disarm** a trap, **wrangle** a hazard.
+  If your target is already dealt with by the time the round runs, you fight
+  wherever you're needed.
+- **🛡️ Guard the party:** soak part of every hit anyone takes this round (a
+  shield soaks much more). It can't take you below 1 HP.
+- **🩹 Bandage** anyone in the fight (or yourself); an eggnog flask in your
+  off-hand makes it a stronger patch-up. **🥛 Hand someone your eggnog** to give
+  them a big heal from your bag.
+- **Between rounds:** drink eggnog or throw a fruitcake at once.
 
-### Teamwork over time
+### A round
 
-- **🛡️ Guard** raises a shield wall for 10 minutes that soaks part of every hit
-  anyone in the room takes. It can't take its owner below 1 HP.
-- **🩹 Patch up** heals whoever is most hurt, even someone who's away: they get
-  "Adam left you a bandage" on their next visit.
-- **🎶 In harmony:** people acting in the same room within 10 minutes of each
-  other get +15% damage and progress per other person (up to 4).
-- **Aura gear** helps everyone who's here now (acted in the last 15 minutes).
-- **Rewards while you're away:** everyone who helped with a room gets their
-  share when it's cleared, even after going home (into their stash), with a
-  "while you were away" note on their next visit.
+1. Everyone who picked a move acts; everyone else stands around.
+2. The room answers: each monster strikes whoever attacked it, or anyone in the
+   fight at random, idle or not. Traps may catch someone; hazards count down a
+   round and go off on everyone.
+3. Anyone at 0 HP falls. If the room is clear, everyone who helped gets their
+   share and the next room opens by itself.
 
-### Health, death and endings
+### Floors, falls and endings
 
-- **HP rests back over time**, in the dungeon or out: empty to full in an hour.
-- **Falling is personal:** you lose your bag (not consumables) and carried coins,
-  and wake in the infirmary. The expedition carries on for everyone else.
+- **Joining** puts you in at full HP. A cleared room heals everyone inside 30%.
+- **Finishing a floor** carries everyone in it back to town with their loot.
+  Picking a move on the next floor joins it again.
+- **Falling** loses your bag (not consumables) and carried coins, and you spend
+  2 rounds in the infirmary. The expedition carries on for everyone else.
 - **Victory:** the boss falls, everyone inside is carried home with a bonus, and
   **the next expedition opens after a 3-minute countdown**, starting at floor 1.
-- **Abandoned:** after 48 hours with no actions, everyone inside is carried home
-  with their loot, and the next expedition counts down the same way.
+- **Abandoned:** after 48 hours with nobody in the fight, the expedition ends and
+  the next one counts down the same way.
 
-### Solo runs (later)
+### Pace (simulated)
 
-The same engine on a private thread: one player, smaller rooms. These are a way
-to grind gear between busy group nights, and they cost Warmth.
+With people showing up for about a third of the rounds (more in the evening), a
+room takes about 8–11 rounds, a floor a day or two, and an expedition about 4–5
+days, for 1 to 10 players (a new room scales with the party size). The knobs are
+`MONSTER_HP_SCALE`, `OBSTACLE_SCALE`, `MONSTER_DAMAGE_SCALE` and `CROWD_EXPONENT`
+in `engine/expedition.py`.
 
 ## Scaling with no cap
 
@@ -125,7 +128,7 @@ freely.
 | **Might** | Melee damage, breaking armor and doors, carry weight |
 | **Agility** | Dodge, crits, acting first, sneaking past problems |
 | **Wits** | Spells (tomes), picking locks, spotting and disarming traps |
-| **Vitality** | Max HP (20 + 4 per point), max Warmth, resisting the cold |
+| **Vitality** | Max HP (20 + 4 per point) |
 
 ### Levels
 
@@ -185,21 +188,9 @@ An item is a **base item + rarity + random bonuses** drawn from tables:
 | Item | Effect |
 |---|---|
 | Eggnog | Heals |
-| Hot Cocoa | Restores Warmth (and can be given to a friend) |
+| Hot Cocoa | Heals |
 | Fruitcake | Heavy, so it doesn't stack. Throw it for big damage |
 | Peppermint Bark | Cures being frozen |
-
-## Warmth 🔥 (pacing)
-
-The dungeon is cold, and going in wears you out.
-
-- **Max Warmth** is 10, + 1 per 2 Vitality.
-- **It refills by 1 every 20 minutes**, from empty to full in about 3–4 hours.
-- **Every action in a room costs 1 Warmth.** Watching costs nothing.
-- **Ways to refill:** Hot Cocoa (found, bought, or **gifted by a friend**) or
-  resting at the hearth in town.
-- **At 0 Warmth you trudge back to town** with your loot. It's not death, just
-  being done for now.
 
 ## Death is gentle
 
@@ -220,7 +211,7 @@ The dungeon is cold, and going in wears you out.
   banks it into your stash. Dying loses what you carry. Pushing deeper versus
   heading back is the central gamble.
 - **Town** is a menu that only you can see: your stash, gear, stats and level-up
-  choices, the hearth (rest to refill Warmth), and a merchant who sells cocoa and
+  choices, and a merchant who sells cocoa and
   eggnog and buys junk.
 - **Coins** drop in rooms and come from selling at the merchant.
 
@@ -239,13 +230,13 @@ The dungeon is cold, and going in wears you out.
   channel (set with the `DUNGEON_CHANNEL_ID` variable), built with Discord's
   Components V2 layout. Picking any action joins you; the first time, you pick
   a starting weapon.
-- **Buttons, not typed commands.** Each problem has its button beside it, plus
-  Guard, Patch up, 🎒 Character and 🏠 Back to town. Buttons are routed by
+- **Buttons, not typed commands.** The board has **Pick your move** and
+  🎒 Character; moves are picked in your private panel. Buttons are routed by
   their IDs, so they survive restarts. `/dungeon` opens your character anywhere.
 - **Private results:** each player's action results, inventory, loot and town
   menus are ephemeral (only that player sees them).
-- **Batched edits:** with many players clicking, the shared message is re-rendered
-  at most every few seconds, to stay under Discord's rate limits.
+- **One-time reset:** a `data_version` key in `dungeon_state` wipes characters
+  and the expedition once when a new version needs it (the beta started fresh).
 - **Art:** each room and monster shows its pre-rendered image as an attachment on
   the embed.
 
@@ -266,9 +257,10 @@ tools/render_art.py   renders missing art with OpenAI (run locally)
 **Database tables (Phase 1):**
 
 - `dungeon_players`: one JSON document per player: level, XP, stats, coins,
-  Warmth, and every item they own with where it is (equipped, bag or stash)
+  news since they last looked, and every item they own with where it is (equipped, bag or stash)
 - `dungeon_state`: key/value JSON: the current expedition (room, problems,
-  who acted when, shield walls, story feed, room history) and the room message's ID
+  members, this round's moves, round logs waiting to be posted, room history),
+  the board message's ID, `data_version` and the one-time announcement flags
 
 Later phases add `dungeon_graves` (floor, player, message, lootable items).
 
@@ -304,7 +296,7 @@ Later phases add `dungeon_graves` (floor, player, message, lootable items).
 
 | Phase | Target | Contents |
 |---|---|---|
-| **1. The Toy Workshop** | ~Dec 23 | The engine, the shared expedition, floors 1–3, about 12 monsters, about 40 base items plus bonuses, leveling, inventory, gear, Warmth, gentle death, the town menu, art for all of it |
+| **1. The Toy Workshop** | ~Dec 23 | The engine, the shared expedition, floors 1–3, about 12 monsters, about 40 base items plus bonuses, leveling, inventory, gear, gentle death, the town menu, art for all of it |
 | **2. The Frozen Caverns** | ~Dec 27 | Floors 4–6, ghosts, gravestones, the merchant, gifting |
 | **3. The Wrapping Depths** | ~Dec 31 | Floors 7–9, solo runs, leaderboards |
 | **4. The Coal Pit** | New Year | Krampus as floor 10 and the weekly raid |
@@ -314,7 +306,10 @@ Later phases add `dungeon_graves` (floor, player, message, lootable items).
 Decided (Dec 12): expeditions restart at floor 1; a few aura items help the
 whole group; veterans keep full power but earn less. Decided (Dec 13): play is
 asynchronous (every click a whole turn, no rounds); rooms advance by themselves;
-a short countdown between expeditions.
+a short countdown between expeditions. Decided later (Dec 13): instant play
+didn't feel right, so the dungeon became a slow MUD in beta: hourly rounds, one
+move per round, in for the whole floor, idle people can be hit, teammates can
+bandage and hand each other eggnog. Warmth and the retreat line were dropped.
 
 1. What happens to Season 1 gear when Season 2 starts? Keep it, retire it to a
    trophy case, or something else?

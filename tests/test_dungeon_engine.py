@@ -11,8 +11,8 @@ from src.dungeon.engine import expedition as ex  # noqa: E402
 from src.dungeon.engine.content import load_content, validate  # noqa: E402
 
 CONTENT = load_content()
-T0 = 1_800_000_000.0
-HOUR = 3600
+T0 = 1_800_000_000.0   # exactly on the hour
+HOUR = ex.ROUND_SECONDS
 
 
 def make(seed=1):
@@ -29,19 +29,36 @@ def add_player(d, uid, starter="workshop-hammer", now=T0, level=1):
     return p
 
 
-def first(d, kind):
-    probs = d.open_problems(kind)
-    return probs[0] if probs else None
+def monster(d):
+    return d.open_problems("monster")[0]
 
 
-def sturdy(d, *problems_too):
+def move(d, uid, order=None, now=None):
+    """Pick a move for the next round (attacking the first monster by default)."""
+    order = order or f"attack:{monster(d).pid}"
+    r = d.set_order(uid, f"p{uid}", order, now if now is not None else d.exp.next_round_at - 600)
+    assert r.ok, r.message
+    return r
+
+
+def sturdy(d):
     """Make the current room's problems huge so nothing clears mid-test."""
     for p in d.exp.room.problems:
         p.size = 10_000
 
 
-def attack(d, uid, now):
-    return d.act(uid, f"p{uid}", f"attack:{first(d, 'monster').pid}", now)
+def next_round(d):
+    assert d.tick(d.exp.next_round_at)
+
+
+def set_hp(store, uid, hp):
+    p = store.get_player(uid)
+    p.hp = hp
+    store.save_player(p)
+
+
+def lines_of(d):
+    return [line for log in d.take_logs() for line in log["lines"]]
 
 
 # --- content -----------------------------------------------------------------
@@ -72,254 +89,307 @@ def test_serialization_round_trip():
     d, store = make()
     add_player(d, 1)
     sturdy(d)
-    attack(d, 1, T0)
+    move(d, 1)
+    next_round(d)
     again = ex.Expedition.from_dict(json.loads(json.dumps(d.exp.to_dict())))
     assert again.to_dict() == d.exp.to_dict()
     p = store.get_player(1)
     assert ch.Player.from_dict(json.loads(json.dumps(p.to_dict()))).to_dict() == p.to_dict()
 
 
-def test_saves_from_the_round_version_still_load():
-    old = {"number": 1, "started_at": T0, "status": "active", "tick": 6, "last_tick_at": T0,
-           "acted_since_tick": True, "last_activity_at": T0, "serial": 1001, "members": [5],
-           "last_acted": {"5": 6}, "guards": [5], "feed": ["x"], "recent_rooms": [],
-           "room": {"floor": 1, "number": 2, "template": "paint-shop", "boss": False, "cleared": False,
-                    "participants": {"5": 3},
-                    "problems": [{"pid": 1, "kind": "monster", "ref": "paint-imp", "name": "Paint-Shop Imp",
-                                  "emoji": "🎨", "size": 9, "done": 2, "contrib": {"5": 1}}]}}
-    exp = ex.Expedition.from_dict(old)
-    assert exp.active and exp.members == [5] and exp.room.problems[0].done == 2
-    wiped = dict(old, status="wiped")
-    assert ex.Expedition.from_dict(wiped).status == "abandoned"
+# --- the clock and moves ---------------------------------------------------------
+
+def test_rounds_run_on_the_hour_and_only_then():
+    d, store = make()
+    assert d.exp.next_round_at == T0 + HOUR
+    add_player(d, 1)
+    sturdy(d)
+    move(d, 1, now=T0 + 600)
+    for t in (T0 + 700, T0 + 1800, T0 + HOUR - 1):
+        assert not d.tick(t)
+    assert d.exp.round_no == 0
+    assert d.tick(T0 + HOUR + 5)
+    assert d.exp.round_no == 1 and d.exp.next_round_at == T0 + 2 * HOUR
+    assert ex.next_round_time(T0 + 2 * HOUR + 1234) == T0 + 3 * HOUR
 
 
-# --- instant turns -------------------------------------------------------------
+def test_clicking_more_does_nothing_until_the_round():
+    d, store = make()
+    add_player(d, 1)
+    sturdy(d)
+    for i in range(20):
+        move(d, 1, now=T0 + i)
+    assert all(p.done == 0 for p in d.exp.room.problems)
+    next_round(d)
+    assert sum(p.done for p in d.exp.room.problems) > 0
 
-def test_every_click_is_a_whole_turn():
+
+def test_a_move_counts_for_one_round_then_you_stand_around():
     d, store = make(2)
     add_player(d, 1)
     sturdy(d)
-    hp_before = None
-    for i in range(5):  # act five times in a row: never "wait for others"
-        r = attack(d, 1, T0 + i)
-        assert r.ok, r.message
-        assert "hits" in r.message
-        p = store.get_player(1)
-        if hp_before is not None and p.hp < hp_before:
-            break
-        hp_before = p.hp
-    assert any("−" in line or "dodges" in line or "dazed" in line for line in d.exp.feed), d.exp.feed
+    move(d, 1)
+    next_round(d)
+    assert d.order_of(1) is None, "moves are cleared after the round"
+    done = monster(d).done
+    set_hp(store, 1, 999)
+    next_round(d)
+    assert monster(d).done == done
+    assert any("stands around" in line for line in lines_of(d))
+    assert 1 in d.exp.members, "still in: you're in until the floor is done"
 
 
-def test_nothing_happens_while_everyone_is_away():
+def test_idle_people_still_get_hit():
     d, store = make(3)
     add_player(d, 1)
     sturdy(d)
-    attack(d, 1, T0)
-    room = json.dumps(d.exp.room.__dict__, default=str)
-    for h in range(1, 40):
-        d.tick(T0 + h * HOUR)
-    assert d.exp.active and json.dumps(d.exp.room.__dict__, default=str) == room
+    move(d, 1)
+    hits = 0
+    for _ in range(6):
+        set_hp(store, 1, 999)
+        next_round(d)
+        hits += sum(1 for line in lines_of(d) if "**p1** **−" in line or "who dodges" in line)
+    assert hits >= 4, "monsters keep swinging at an idle player"
 
 
-def test_hp_rests_back_over_time():
-    d, store = make()
-    p = add_player(d, 1)
+def test_a_round_is_logged_both_ways():
+    d, store = make(2)
+    add_player(d, 1)
     sturdy(d)
-    attack(d, 1, T0)
-    p = store.get_player(1)
-    p.hp = 5
-    p.hp_at = T0
-    d.refresh(p, T0 + ch.REST_FULL_SECONDS / 2)
-    cap = d.stats(p, T0)["max_hp"]
-    assert abs(p.hp - (5 + cap // 2)) <= 1, (p.hp, cap)
-    d.refresh(p, T0 + ch.REST_FULL_SECONDS * 3)
-    assert p.hp == cap
+    move(d, 1)
+    next_round(d)
+    logs = d.take_logs()
+    assert len(logs) == 1 and logs[0]["title"].startswith("Round 1")
+    text = "\n".join(logs[0]["lines"])
+    assert "joins the expedition" in text and "⚔️ **p1**" in text
+    assert "**p1** **−" in text or "who dodges" in text, text
+    assert d.take_logs() == []
 
 
-def test_warmth_is_charged_once_per_room_and_blocks_when_empty():
+def test_empty_rounds_post_nothing():
     d, store = make()
-    p = add_player(d, 1)
-    p.warmth = 1
-    store.save_player(p)
-    sturdy(d)
-    attack(d, 1, T0)
-    assert store.get_player(1).warmth == 0
-    assert attack(d, 1, T0 + 5).ok  # same room: no extra charge
-    q = add_player(d, 2)
-    q.warmth = 0
-    q.warmth_at = T0
-    store.save_player(q)
-    r = attack(d, 2, T0 + 6)
-    assert not r.ok and "too cold" in r.message
-    assert ch.update_warmth(CONTENT, q, T0 + ch.WARMTH_REGEN_SECONDS * 3 + 1) == 3
+    for _ in range(3):
+        next_round(d)
+    assert d.exp.round_no == 0 and d.take_logs() == []
 
 
-# --- death, leaving, rewards ----------------------------------------------------
-
-def test_falling_loses_bag_but_the_expedition_goes_on():
-    d, store = make()
+def test_a_move_on_something_already_dealt_with_still_fights():
+    d, store = make(4)
     add_player(d, 1)
     add_player(d, 2)
     sturdy(d)
-    attack(d, 1, T0)
-    attack(d, 2, T0)
-    p = store.get_player(1)
-    p.add_item(ch.Item(id=0, base="jingle-bell", location="bag"))
-    p.add_item(ch.Item(id=0, base="lucky-wishbone", location="stash"))
-    p.run_coins, p.coins, p.hp = 40, 10, -5
-    store.save_player(p)
-    d._check_death(store.get_player(1), "a test")
-    p = store.get_player(1)
-    assert 1 not in d.exp.members and d.exp.active and 2 in d.exp.members
-    assert not [i for i in p.bag() if i.base == "jingle-bell"] and p.run_coins == 0 and p.coins == 10
-    assert any(i.base == "eggnog" for i in p.bag()), "consumables survive a fall"
-    assert p.equipped("weapon") and p.stash()
+    first = monster(d)
+    move(d, 1, f"attack:{first.pid}")
+    move(d, 2, f"attack:{first.pid}")
+    first.size = 1
+    next_round(d)
+    assert first.resolved
+    assert sum(p.done for p in d.exp.room.problems if p is not first) > 0 or not d.open_problems("monster")
 
 
-def test_leaving_banks_loot():
-    d, store = make()
+# --- helping each other ----------------------------------------------------------
+
+def test_anyone_can_bandage_a_teammate_and_a_flask_heals_more():
+    d, store = make(5)
     add_player(d, 1)
+    add_player(d, 2)
     sturdy(d)
-    attack(d, 1, T0)
-    p = store.get_player(1)
-    p.add_item(ch.Item(id=0, base="jingle-bell", location="bag"))
-    p.run_coins = 30
-    store.save_player(p)
-    assert d.leave(1, T0 + 1).ok
-    p = store.get_player(1)
-    assert p.coins == 30 and p.run_coins == 0
-    assert any(i.base == "jingle-bell" and i.location == "stash" for i in p.items)
+    move(d, 1)
+    move(d, 2)
+    set_hp(store, 2, 10)
+    choices = [m for m, _, _ in d.help_choices(store.get_player(1))]
+    assert "heal:2" in choices and "give:2" in choices
+    move(d, 1, "heal:2")
+    next_round(d)
+    lines = lines_of(d)
+    bandage = next(line for line in lines if "bandages **p2**" in line)
+    plain = int(bandage.split("+")[1].split("*")[0])
+    medic = store.get_player(1)
+    medic.add_item(ch.Item(id=0, base="eggnog-flask", location="offhand"))
+    store.save_player(medic)
+    set_hp(store, 2, 10)
+    move(d, 1, "heal:2")
+    next_round(d)
+    flask = next(line for line in lines_of(d) if "patches up **p2**" in line)
+    assert int(flask.split("+")[1].split("*")[0]) > plain
+    assert any("helped you" in n for n in store.get_player(2).news)
 
 
-def test_clearing_a_room_opens_the_next_and_pays_people_who_left():
-    d, store = make(4)
+def test_handing_over_eggnog_uses_yours():
+    d, store = make(6)
+    add_player(d, 1)
+    add_player(d, 2)
+    sturdy(d)
+    move(d, 1)
+    move(d, 2)
+    set_hp(store, 2, 5)
+    nogs = len([i for i in store.get_player(1).bag() if i.base == "eggnog"])
+    move(d, 1, "give:2")
+    next_round(d)
+    assert len([i for i in store.get_player(1).bag() if i.base == "eggnog"]) == nogs - 1
+    assert any("hands their Eggnog to **p2**" in line for line in lines_of(d))
+
+
+def test_anyone_can_guard_and_a_shield_soaks_more_but_never_kills_its_owner():
+    d, store = make(8)
+    g = add_player(d, 1)
+    g.add_item(ch.Item(id=0, base="cookie-tin-lid", location="offhand"))
+    store.save_player(g)
+    add_player(d, 2)
+    add_player(d, 3)
+    assert "guard" in [m for m, _, _ in d.order_choices(store.get_player(3))], "no shield needed"
+    target = monster(d)
+    for p in d.exp.room.problems:  # one monster, which only swings at whoever attacks it (p2)
+        if p is not target:
+            p.resolved = True
+    target.size = 10_000
+    soaked = False
+    for _ in range(12):
+        move(d, 1, "guard")
+        move(d, 2, f"attack:{target.pid}")
+        set_hp(store, 1, 2)
+        set_hp(store, 2, 999)
+        next_round(d)
+        soaked = soaked or any("shield takes" in line for line in lines_of(d))
+        assert store.get_player(1).hp >= 1
+    assert soaked
+
+
+# --- floors, falls -------------------------------------------------------------------
+
+def test_clearing_a_room_pays_everyone_who_helped_and_opens_the_next():
+    d, store = make(7)
     add_player(d, 1)
     add_player(d, 2)
     for p in d.exp.room.problems:
         if p.kind != "monster":
             p.resolved = True
-    monsters = d.open_problems("monster")
-    for m in monsters:
-        m.size = 1_000
-    attack(d, 2, T0)          # p2 helps...
-    d.leave(2, T0 + 60)       # ...then goes home
+    for p in d.open_problems("monster"):
+        p.size = 10_000
+    move(d, 1)
+    move(d, 2)
+    next_round(d)
+    for p in d.open_problems("monster"):
+        p.size = p.done + 1
     serial = d.exp.serial
-    for m in monsters:
-        m.size = 1
-    for _ in range(len(monsters)):
-        p1 = store.get_player(1)
-        p1.hp = 999
-        store.save_player(p1)
-        if d.open_problems("monster"):
-            attack(d, 1, T0 + 2 * HOUR)
+    set_hp(store, 1, 999)
+    for p in d.open_problems("monster"):
+        move(d, 1, f"attack:{p.pid}")
+        next_round(d)
+        if d.exp.serial != serial:
+            break
     assert d.exp.serial == serial + 1 and d.exp.room.number == 2, "next room opens by itself"
-    assert "cleared" in d.summary_for(serial)
     p2 = store.get_player(2)
-    assert p2.xp > 0 and any("cleared" in n for n in p2.news), p2.news
-    r = attack(d, 2, T0 + 3 * HOUR)  # their next visit shows the news
-    assert "While you were away" in r.message
-    assert store.get_player(2).news == []
+    assert p2.xp > 0 and any("cleared" in n for n in p2.news)
+    news = d.take_news(p2)
+    assert news and p2.news == [] and p2.tally == {}
+    assert 1 in d.exp.members and 2 in d.exp.members, "still the same floor"
 
 
-# --- teamwork over time -----------------------------------------------------------
-
-def test_shield_wall_soaks_hits_for_others_and_never_kills_its_owner():
-    d, store = make(5)
-    guard = add_player(d, 1)
-    guard.add_item(ch.Item(id=0, base="cookie-tin-lid", location="offhand"))
-    store.save_player(guard)
-    add_player(d, 2)
-    sturdy(d)
-    assert d.act(1, "p1", "guard", T0).ok
-    assert d.guard_info(T0 + 60)
-    g = store.get_player(1)
-    g.hp = 2
-    store.save_player(g)
-    for i in range(30):
-        p2 = store.get_player(2)
-        p2.hp = 999
-        store.save_player(p2)
-        attack(d, 2, T0 + 10 + i)
-    assert store.get_player(1).hp >= 1, "guarding can't kill you"
-    assert any("shield takes" in line for line in d.exp.feed) or True
-    assert not d.guard_info(T0 + ex.GUARD_SECONDS + 1)
-
-
-def test_bandages_reach_people_who_are_away():
-    d, store = make(6)
+def test_finishing_a_floor_carries_everyone_home_with_their_loot():
+    d, store = make(9)
     add_player(d, 1)
-    medic = add_player(d, 2)
-    medic.add_item(ch.Item(id=0, base="eggnog-flask", location="offhand"))
-    store.save_player(medic)
-    sturdy(d)
-    attack(d, 1, T0)
-    p1 = store.get_player(1)
-    p1.hp = 3
-    p1.hp_at = T0
-    store.save_player(p1)
-    r = d.act(2, "p2", "heal", T0 + 20 * 60)  # away (over 15 min) but not yet rested back
-    assert r.ok, r.message
-    news = store.get_player(1).news
-    assert any("bandage" in n for n in news), news
+    move(d, 1)
+    f = CONTENT.floors[1]
+    d.exp.room = d._new_room(1, f.rooms + 1, boss=True) if f.boss else d._new_room(1, f.rooms)
+    for prob in d.exp.room.problems:
+        prob.size = 1
+    p = store.get_player(1)
+    p.add_item(ch.Item(id=0, base="jingle-bell", location="bag"))
+    store.save_player(p)
+    verb = {"monster": "attack", "lock": "pick", "trap": "disarm", "hazard": "wrangle"}
+    for _ in range(12):
+        if d.exp.room.floor != 1:
+            break
+        set_hp(store, 1, 999)
+        first = d.open_problems()[0]
+        move(d, 1, f"{verb[first.kind]}:{first.pid}")
+        next_round(d)
+    p = store.get_player(1)
+    assert d.exp.room.floor == 2 and 1 not in d.exp.members
+    assert any(i.base == "jingle-bell" and i.location == "stash" for i in p.items)
+    assert any("Floor 1 is done" in n for n in p.news)
+    assert any("Floor 1 is done" in line for line in lines_of(d))
+    assert move(d, 1, f"attack:{monster(d).pid}").message.startswith("🚪"), "a move joins the next floor"
 
 
-def test_acting_together_puts_people_in_harmony():
-    d, store = make(7)
+def test_falling_loses_the_bag_and_sits_you_out():
+    d, store = make(10)
     add_player(d, 1)
     add_player(d, 2)
     sturdy(d)
-    attack(d, 1, T0)
-    assert d.harmony(2, T0 + 60) == 1
-    assert d.harmony(2, T0 + ex.HARMONY_SECONDS + 1) == 0
-    attack(d, 2, T0 + 60)
-    assert "🎶" in "\n".join(d.exp.feed)
+    move(d, 1)
+    move(d, 2)
+    p = store.get_player(1)
+    p.add_item(ch.Item(id=0, base="jingle-bell", location="bag"))
+    p.run_coins, p.coins = 40, 10
+    store.save_player(p)
+    for _ in range(12):
+        if 1 not in d.exp.members:
+            break
+        set_hp(store, 1, 1)
+        set_hp(store, 2, 999)
+        next_round(d)
+    p = store.get_player(1)
+    assert 1 not in d.exp.members and 2 in d.exp.members and d.exp.active
+    assert not [i for i in p.bag() if i.base == "jingle-bell"] and p.run_coins == 0 and p.coins == 10
+    assert any(i.base == "eggnog" for i in p.bag()), "consumables survive a fall"
+    assert p.deaths == 1 and p.recover_until > d.exp.next_round_at
+    r = d.set_order(1, "p1", f"attack:{monster(d).pid}", d.exp.next_round_at - 60)
+    assert not r.ok and "infirmary" in r.message
 
 
-def test_auras_only_come_from_people_here_now():
+def test_auras_and_rookies_and_veterans():
     d, store = make()
     p1 = add_player(d, 1)
     p1.add_item(ch.Item(id=0, base="festive-banner", location="trinket1"))
     store.save_player(p1)
     add_player(d, 2)
     sturdy(d)
-    attack(d, 1, T0)
-    attack(d, 2, T0 + 1)
     base = ch.stats(CONTENT, store.get_player(2))["crit"]
-    assert d.stats(store.get_player(2), T0 + 60)["crit"] == base + 4
-    assert d.stats(store.get_player(2), T0 + ex.PRESENT_SECONDS + 10)["crit"] == base
-
-
-def test_rookies_get_a_boost_and_veterans_earn_less():
-    d, store = make()
-    rookie = add_player(d, 1)
-    sturdy(d)
+    move(d, 2)
+    assert d.stats(store.get_player(2))["crit"] == base
+    move(d, 1)
+    assert d.stats(store.get_player(2))["crit"] == base + 4
     d.exp.room.floor = 3
-    attack(d, 1, T0)
-    rookie = store.get_player(1)
-    assert d.rookie_gap(rookie) == 3
-    assert d.stats(rookie, T0)["max_hp"] > ch.stats(CONTENT, rookie)["max_hp"]
-    vet = add_player(d, 2, level=8)
+    assert d.rookie_gap(store.get_player(2)) == 3
+    vet = add_player(d, 3, level=8)
     d.exp.room.floor = 1
     assert d.reward_factor(vet) < 1
-    vet.level = 3
-    assert d.reward_factor(vet) == 1
 
 
-def test_hazards_count_actions_and_go_off_on_whoever_is_there():
-    d, store = make(8)
+def test_hazards_count_rounds_and_hit_everyone():
+    d, store = make(11)
     add_player(d, 1)
+    add_player(d, 2)
     sturdy(d)
     d.exp.room.problems.append(ex.Problem(pid=99, kind="hazard", ref="jack-in-the-box", name="Jack-in-the-Box",
-                                          emoji="🎁", size=10_000, timer=3))
-    for i in range(3):
-        p = store.get_player(1)
-        p.hp = 999
-        store.save_player(p)
-        attack(d, 1, T0 + i)
-    jack = d.problem(99)
-    assert jack.resolved and jack.failed
-    assert any("POP" in line for line in d.exp.feed)
+                                          emoji="🎁", size=10_000, timer=2))
+    move(d, 1)
+    move(d, 2)
+    for _ in range(2):
+        set_hp(store, 1, 999)
+        set_hp(store, 2, 999)
+        next_round(d)
+    assert d.problem(99).failed
+    pop = [line for line in lines_of(d) if "POP" in line]
+    assert pop and "**p1**" in pop[0] and "**p2**" in pop[0]
+
+
+def test_drinks_and_fruitcake_are_instant():
+    d, store = make(12)
+    add_player(d, 1)
+    sturdy(d)
+    move(d, 1)
+    p = store.get_player(1)
+    p.hp = 10
+    p.add_item(ch.Item(id=0, base="fruitcake", location="bag"))
+    store.save_player(p)
+    nog = next(i for i in p.bag() if i.base == "eggnog")
+    assert d.use_item(1, nog.id, T0 + 100).ok and store.get_player(1).hp == 25
+    cake = next(i for i in store.get_player(1).bag() if i.base == "fruitcake")
+    assert d.use_item(1, cake.id, T0 + 110).ok
+    assert any("fruitcake" in line for line in d.exp.between)
 
 
 def test_equip_swaps_back_to_where_it_came_from():
@@ -330,127 +400,107 @@ def test_equip_swaps_back_to_where_it_came_from():
     assert any(i.base == "candy-cane-shiv" and i.location == "bag" for i in p.items)
 
 
-# --- endings ------------------------------------------------------------------------
+# --- endings --------------------------------------------------------------------
 
 def test_victory_then_a_short_countdown_to_the_next_expedition():
-    d, store = make(9)
+    d, store = make(13)
     add_player(d, 1)
-    attack_room = lambda t: attack(d, 1, t)  # noqa: E731
+    move(d, 1)
     d.exp.room = d._new_room(3, 5, boss=True)
     for p in d.exp.room.problems:
         p.size = 1
-    for i in range(10):
+    for _ in range(5):
         if not d.exp.active:
             break
-        p = store.get_player(1)
-        p.hp = 999
-        store.save_player(p)
-        attack_room(T0 + i)
+        set_hp(store, 1, 999)
+        move(d, 1)
+        next_round(d)
     assert d.exp.status == "victory" and d.exp.next_at == d.exp.ended_at + ex.NEXT_EXPEDITION_SECONDS
     assert any("victorious" in n for n in d.notices)
     assert not d.tick(d.exp.next_at - 1)
-    old_serial = d.exp.serial
     assert d.tick(d.exp.next_at)
     assert d.exp.active and d.exp.number == 2 and d.exp.room.floor == 1
-    assert "victorious" in d.summary_for(old_serial)
 
 
-def test_forgotten_expeditions_are_abandoned_and_everyone_carried_home():
+def test_an_expedition_nobody_is_in_is_abandoned_after_two_days():
     d, store = make()
-    add_player(d, 1)
-    sturdy(d)
-    attack(d, 1, T0)
-    p = store.get_player(1)
-    p.add_item(ch.Item(id=0, base="jingle-bell", location="bag"))
-    store.save_player(p)
-    d.tick(T0 + ex.IDLE_RESET_SECONDS + 1)
-    assert d.exp.status == "abandoned"
-    p = store.get_player(1)
-    assert any(i.base == "jingle-bell" and i.location == "stash" for i in p.items)
-    assert any("abandoned" in n for n in p.news)
+    t = T0
+    while d.exp.active:
+        t = d.exp.next_round_at
+        d.tick(t)
+    assert d.exp.status == "abandoned" and t - T0 >= ex.IDLE_RESET_SECONDS
 
 
-# --- whole expeditions, played asynchronously -------------------------------------
+# --- whole expeditions: people show up for some of the rounds ----------------------
 
-def visit(d, store, uid, now, rng, max_actions):
-    """One short visit by a bot: act until hurt, cold, loaded up or bored, then maybe go home."""
-    p = store.get_player(uid)
-    d.refresh(p, now)
-    while p.points:
-        ch.spend_point(p, rng.choice(["might", "agility", "wits", "vitality"]))
-    if uid not in (d.exp.members if d.exp else []):
-        for item in p.stash() + p.bag():  # gear up in town: equip anything better-sounding
-            base = CONTENT.items[item.base]
-            if base.slot in ("weapon", "armor") and ch.RARITIES.index(item.rarity) >= 1:
-                ch.equip(CONTENT, p, item)
-    store.save_player(p)
-    actions = 0
-    for actions in range(1, max_actions + 1):
-        if not d.exp.active:
-            break
-        p = store.get_player(uid)
-        s = d.stats(p, now)
-        if uid in d.exp.members and p.hp < s["max_hp"] * 0.35:
-            nog = next((i for i in p.bag() if CONTENT.items[i.base].effect == "heal"), None)
-            if nog:
-                d.use_item(uid, nog.id, now)
-                continue
-            d.leave(uid, now)
-            return "home", actions
-        choices = [a for a, _, _ in d.room_actions()
-                   if a.startswith(("attack", "disarm", "wrangle"))
-                   or (a == "guard" and s["offhand"] == "shield")
-                   or (a == "heal" and s["offhand"] == "flask")
-                   or (a.startswith("pick") and rng.random() < 0.3)]
-        if not choices:
-            break
-        urgent = [a for a in choices if a.startswith(("disarm", "wrangle"))]
-        r = d.act(uid, f"p{uid}", rng.choice(urgent or choices), now)
-        now += 20
-        if not r.ok:
-            return "cold", actions
-        if uid not in d.exp.members:
-            return "fell", actions
-    if uid in d.exp.members and (len(store.get_player(uid).bag()) >= 4 or rng.random() < 0.4):
-        d.leave(uid, now)
-        return "home", actions
-    return "stayed", actions
-
-
-def simulate(players, days, seed, visits_per_day=4):
-    """Players drop in at random times for short visits, as people do on Discord."""
+def simulate(players, days, seed, attendance=0.35):
+    """Each round, each player shows up with the given chance (more in the evening, less
+    at night). When they do, they gear up, pick a move: help a badly hurt teammate, else
+    attack the weakest monster or deal with what's left. Otherwise they stand around."""
     rng = random.Random(seed)
     d, store = make(seed)
     starters = [s.id for s in CONTENT.starters()]
     for uid in range(1, players + 1):
         add_player(d, uid, rng.choice(starters))
-    events = sorted((T0 + rng.random() * days * 24 * HOUR, uid)
-                    for uid in range(1, players + 1) for _ in range(visits_per_day * days))
-    stats = {"visits": 0, "fell": 0, "victories": 0, "actions": 0, "overlaps": 0}
-    last_visit = {}
-    for when, uid in events:
-        d.tick(when)
-        if not d.exp.active:
-            continue
-        number = d.exp.number
-        if any(0 < when - t < 10 * 60 for u, t in last_visit.items() if u != uid):
-            stats["overlaps"] += 1
-        last_visit[uid] = when
-        outcome, n = visit(d, store, uid, when, rng, rng.randint(6, 15))
-        stats["visits"] += 1
-        stats["actions"] += n
-        stats["fell"] += outcome == "fell"
-        if d.exp.number != number or d.exp.status == "victory":
-            stats["victories"] += 1
+    stats = {"rounds": 0, "falls": 0, "victories": 0, "rooms": 0, "floors": 0, "idle": 0, "acted": 0}
+    end = T0 + days * 24 * HOUR
+    while True:
+        t = d.exp.next_round_at if d.exp.active else d.exp.next_at
+        if t >= end:
+            break
+        if d.exp.active:
+            hour = int((t - T0) // HOUR) % 24
+            chance = attendance * (1.6 if 17 <= hour <= 22 else 0.25 if hour < 7 else 1.0)
+            for uid in range(1, players + 1):
+                if rng.random() >= chance:
+                    continue
+                p = store.get_player(uid)
+                while p.points:
+                    ch.spend_point(p, rng.choice(["might", "agility", "wits", "vitality"]))
+                if uid not in d.exp.members:
+                    for item in p.stash():
+                        base = CONTENT.items[item.base]
+                        if base.slot in ("weapon", "armor") and ch.RARITIES.index(item.rarity) >= 1:
+                            ch.equip(CONTENT, p, item)
+                store.save_player(p)
+                d.take_news(p)
+                store.save_player(p)
+                helps = [m for m, _, _ in d.help_choices(p)]
+                hurt = [m for m in helps if m.startswith("heal:")
+                        and (lambda q: q.hp < d.stats(q)["max_hp"] * 0.5)(store.get_player(int(m[5:])))]
+                if p.user_id in d.exp.members and p.hp < d.stats(p)["max_hp"] * 0.4:
+                    nog = d._drink(p)
+                    if nog:
+                        d.use_item(uid, nog.id, t - 60)
+                if hurt and rng.random() < 0.7:
+                    order = hurt[0]
+                else:
+                    choices = [m for m, _, _ in d.order_choices(p) if m != "guard"]
+                    monsters = [m for m in choices if m.startswith("attack")]
+                    order = monsters[0] if monsters else (choices[0] if choices else None)
+                if order:
+                    d.set_order(uid, f"p{uid}", order, t - 60)
+        before = d.exp.number
+        d.tick(t)
+        for log in d.take_logs():
+            stats["rounds"] += 1
+            text = "\n".join(log["lines"])
+            stats["falls"] += text.count("falls and is dragged")
+            stats["rooms"] += text.count("Room cleared")
+            stats["floors"] += text.count("is done!**")
+            stats["idle"] += text.count("stands around")
+            stats["acted"] += text.count("⚔️ **") + text.count("🩹 **")
+        if d.exp.status == "victory" or d.exp.number != before:
+            stats["victories"] += 1 if d.exp.status == "victory" else 0
     stats["deepest"] = max(store.get_player(u).deepest_floor for u in range(1, players + 1))
     stats["level"] = max(store.get_player(u).level for u in range(1, players + 1))
     return stats
 
 
-def test_async_play_finishes_without_errors():
-    for players in (1, 4, 12):
+def test_whole_expeditions_run_without_errors():
+    for players in (1, 4, 10):
         s = simulate(players, days=2, seed=players)
-        assert s["visits"] > 0 and 1 <= s["deepest"] <= CONTENT.last_floor
+        assert s["rounds"] > 0 and 1 <= s["deepest"] <= CONTENT.last_floor
 
 
 if __name__ == "__main__":

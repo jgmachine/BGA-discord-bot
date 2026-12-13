@@ -21,6 +21,12 @@ class DungeonDatabase(BaseDatabase):
             )
         """)
 
+    def reset_game(self):
+        """Wipe characters and the expedition (a new version of the game). Keeps the
+        message bookkeeping, so the old board is found and replaced."""
+        self._execute("DELETE FROM dungeon_players")
+        self._execute("DELETE FROM dungeon_state WHERE key = 'expedition'")
+
     def get_state(self, key):
         rows = self._execute("SELECT value FROM dungeon_state WHERE key = ?", (key,))
         return rows[0][0] if rows else None

@@ -14,7 +14,7 @@ HP_PER_LEVEL = 2
 BASE_WARMTH = 10
 WARMTH_REGEN_SECONDS = 20 * 60
 REST_FULL_SECONDS = 60 * 60   # resting brings HP from 0 to full in this long
-NEWS_KEEP = 8                 # "while you were away" notes kept per player
+NEWS_KEEP = 10                # "since you last looked" notes kept per player
 BASE_BAG = 8
 STASH_SIZE = 60
 STARTING_KIT = ("elf-apron", "eggnog", "eggnog")
@@ -70,7 +70,9 @@ class Player:
     deaths: int = 0
     rooms_cleared: int = 0
     deepest_floor: int = 0
-    news: list = field(default_factory=list)  # "while you were away" notes, shown on the next visit
+    news: list = field(default_factory=list)  # "since you last looked" notes, shown on the next visit
+    tally: dict = field(default_factory=dict)  # rounds fought, damage dealt/taken since you last looked
+    recover_until: float = 0.0  # in the infirmary until then (after falling)
 
     # -- serialization --
     def to_dict(self):
