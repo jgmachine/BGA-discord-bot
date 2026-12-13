@@ -74,6 +74,22 @@ class BGABot:
             logging.info(f"✅ {loaded}/{len(extensions)} extensions loaded and commands synced.")
         except Exception as e:
             logging.error(f"❌ Failed to sync command tree: {e}")
+        await self._remove_stale_guild_commands()
+
+    async def _remove_stale_guild_commands(self) -> None:
+        """All of the bot's commands are global. Server-level ones are leftovers from old
+        versions (the global sync never touches them) and show up as duplicates that
+        fail when used, so remove them."""
+        for guild in self.bot.guilds:
+            try:
+                stale = await self.bot.tree.fetch_commands(guild=guild)
+                if stale:
+                    self.bot.tree.clear_commands(guild=guild)
+                    await self.bot.tree.sync(guild=guild)
+                    logging.info(f"🧹 Removed stale server commands in {guild.name}: "
+                                 f"{', '.join(c.name for c in stale)}")
+            except Exception:
+                logging.exception(f"❌ Couldn't check server commands in {guild.name}")
             
     async def start(self) -> None:
         """Start the bot application."""

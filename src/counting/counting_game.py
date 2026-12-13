@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import random
@@ -43,6 +44,7 @@ class CountingGame(commands.Cog):
         # (number, until): the next number of a round that just ended, ignored for a few
         # seconds so someone typing it while the win is celebrated doesn't get coal
         self.late = None
+        self.names = {}  # user id -> name, so boards don't look everyone up every time
         self._load_game_state()
         logger.info(f"CountingGame initialized with channel ID: {self.config.counting_channel_id}")
 
@@ -235,13 +237,20 @@ class CountingGame(commands.Cog):
         return ""
 
     async def _name(self, user_id):
+        if user_id in self.names:
+            return self.names[user_id]
         user = self.bot.get_user(user_id)
         if user is None:
             try:
                 user = await self.bot.fetch_user(user_id)
             except discord.HTTPException:
                 return f"Unknown User ({user_id})"
+        self.names[user_id] = user.name
         return user.name
+
+    async def _names(self, user_ids):
+        """Names for many players at once (looked up in parallel, then remembered)."""
+        return await asyncio.gather(*(self._name(uid) for uid in user_ids))
 
     def _badge_note(self, user_id, day):
         """'🏅 New badge: 🍐 (3 of 12)' the first time someone wins a gift on a day."""
@@ -255,8 +264,10 @@ class CountingGame(commands.Cog):
         badges = self.database.badges()
         standings = self.database.season_standings(200)
         standings.sort(key=lambda r: (-len(badges.get(r[0], ())), -r[1]))  # badges, then gifts
-        collectors = [(await self._name(uid), badges.get(uid, set()), gifts)
-                      for uid, gifts, _, _ in standings[:boards.MAX_LINES]]
+        top_rows = standings[:boards.MAX_LINES]
+        names = await self._names([uid for uid, _, _, _ in top_rows])
+        collectors = [(name, badges.get(uid, set()), gifts)
+                      for name, (uid, gifts, _, _) in zip(names, top_rows)]
         collectors += [("", set(), 0)] * max(0, len(standings) - boards.MAX_LINES)
         top = self.database.get_leaderboard_with_streaks(1)
         leader = (await self._name(top[0][0]), top[0][1]) if top else None
@@ -265,11 +276,12 @@ class CountingGame(commands.Cog):
 
     async def _alltime_view(self, new_round=None):
         festive = self._festive()
+        leaders = self.database.get_leaderboard_with_streaks(boards.MAX_LINES)
+        names = await self._names([uid for uid, _, _ in leaders])
         rows = []
-        for uid, wins, streak in self.database.get_leaderboard_with_streaks(boards.MAX_LINES):
+        for name, (_, wins, streak) in zip(names, leaders):
             title = self._get_rank_info(wins)[0]
-            rows.append((await self._name(uid), wins,
-                         christmas.festive_title(title) if festive else title, streak))
+            rows.append((name, wins, christmas.festive_title(title) if festive else title, streak))
         return boards.alltime_view(rows, self.database.total_wins(), festive, new_round)
 
     async def _board(self, new_round=None):
@@ -299,16 +311,18 @@ class CountingGame(commands.Cog):
         cid = (interaction.data or {}).get("custom_id", "")
         if not cid.startswith("cnt:"):
             return
+        if cid not in ("cnt:me", "cnt:all", "cnt:event"):
+            return
         try:
+            # Answer Discord at once (it allows 3 seconds), then build the board
+            await interaction.response.defer(ephemeral=True, thinking=True)
             if cid == "cnt:me":
                 view = self._card_view(interaction.user)
             elif cid == "cnt:all":
                 view = await self._alltime_view()
-            elif cid == "cnt:event":
-                view = await self._event_view()
             else:
-                return
-            await interaction.response.send_message(view=view, ephemeral=True)
+                view = await self._event_view()
+            await interaction.followup.send(view=view, ephemeral=True)
         except Exception:
             logger.exception("Counting board button failed")
 
@@ -369,6 +383,7 @@ class CountingGame(commands.Cog):
             await self._reject(message, problem)
             return
 
+        self.names[message.author.id] = message.author.name
         self.last_counter = message.author.id
         self.current_count = number
         self.round.recent = (self.round.recent + [message.author.id])[-5:]
