@@ -24,7 +24,8 @@ Combat is meant to feel real and to need a party:
 - Hits leave marks: hammers daze, blades open bleeding wounds, spells set things
   burning. Monsters daze, cut, blind and tangle people back.
 - Each floor is built for a minimum party (2, 3, 4…). Fewer people still face a room
-  sized for the full party. If everyone in the fight falls, the monsters recover.
+  sized for the full party. Players are never told the number: the board only hints
+  that more hands would help. If everyone in the fight falls, the monsters recover.
 """
 import math
 import random
@@ -976,11 +977,10 @@ class Dungeon:
             if m.done:
                 mended.append(f"{m.emoji} {m.name}")
             m.done, m.stunned, m.effects = 0, False, {}
-        need = self.party_needed()
         lick = "licks its wounds and recovers" if len(mended) == 1 else "lick their wounds and recover"
         self._log("☠️ **Everyone in the fight has fallen.** "
                   + (f"{', '.join(mended)} {lick}. " if mended else "")
-                  + f"Floor {self.exp.room.floor} is built for **{need}+** adventurers: bring friends.")
+                  + "The deeper you go, the more hands it takes.")
 
     def _fall(self, player, now):
         lost = len([i for i in player.bag() if self.content.items[i.base].slot != "consumable"])

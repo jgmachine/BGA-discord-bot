@@ -74,6 +74,7 @@ class DungeonCog(commands.Cog):
                 logs = self.dungeon.take_logs() if self.dungeon.exp else []
             await self.post_beta()
             await self.post_combat()
+            await self.reword_combat()
             await self.post_notices()
             channel = self.channel()
             for log in logs:  # each round's story, then the board moves below it
@@ -166,11 +167,32 @@ class DungeonCog(commands.Cog):
         if channel is None or self.state("combat_posted") or not announcements.should_announce():
             return
         self.set_state("combat_posted", str(int(time.time())))
+        self.set_state("combat_reworded", "posted with the new wording")
         try:
             await channel.send(view=render.combat_announcement(), allowed_mentions=NO_PINGS)
             logger.info("⚔️ Posted the dungeon combat overhaul announcement")
         except discord.HTTPException:
             logger.exception("Dungeon combat announcement failed (not retried)")
+
+    async def reword_combat(self):
+        """Once: the first combat post told everyone how many people each floor takes. Edit
+        that post (the bot's own) to the new wording, which keeps the numbers secret.
+        Claimed before editing, never retried, and it posts nothing new."""
+        channel = self.channel()
+        if channel is None or not self.state("combat_posted") or self.state("combat_reworded") \
+                or not announcements.should_announce():
+            return
+        self.set_state("combat_reworded", str(int(time.time())))
+        try:
+            async for message in channel.history(limit=200):
+                if message.author.id == self.bot.user.id and any(
+                        render.COMBAT_TITLE in text for text in _texts(message.components)):
+                    await message.edit(view=render.combat_announcement())
+                    logger.info("⚔️ Reworded the dungeon combat overhaul announcement")
+                    return
+            logger.info("Dungeon combat announcement not found to reword (left as is)")
+        except discord.HTTPException:
+            logger.exception("Rewording the dungeon combat announcement failed (not retried)")
 
     async def post_notices(self):
         channel = self.channel()
@@ -245,6 +267,15 @@ class DungeonCog(commands.Cog):
     @app_commands.command(name="dungeon", description="Your Workshop Below character: stats, gear and bag")
     async def dungeon_command(self, interaction: discord.Interaction):
         await self.open_panel(interaction)
+
+
+def _texts(components):
+    """Every bit of text in a message's (Components V2) components."""
+    for c in components or []:
+        content = getattr(c, "content", None)
+        if isinstance(content, str):
+            yield content
+        yield from _texts(getattr(c, "children", None) or getattr(c, "components", None))
 
 
 class StarterView(discord.ui.View):

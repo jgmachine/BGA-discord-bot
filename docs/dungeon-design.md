@@ -108,6 +108,10 @@ rounds, and being there each hour is what matters.
   4). A room is sized for `max(that, people in the fight) ** 0.8`, so fewer
   people still face a full-size room and every extra person helps. When more
   join than a room was built for, what's left of it grows to match.
+- **The numbers are a secret.** Players are only told that it gets tougher the
+  deeper you go and that more people, and stronger ones, help. With too few in
+  the fight the board hints "the monsters here look like a lot for so few";
+  a wipe says "the deeper you go, the more hands it takes".
 - **A party with a bit of everything does best:** floor 1 is mostly tin (weak
   to crushing, tough against slashing) with gingerbread, plush and paint mixed
   in; locks want Wits, traps Agility, hazards Might.
