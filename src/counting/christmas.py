@@ -98,6 +98,24 @@ def in_season(now=None):
     return EVENT_START <= today(now) <= SEASON_END
 
 
+def before_event(now=None):
+    return today(now) < EVENT_START
+
+
+def teaser_text():
+    """Posted once the evening before Day 1: something is coming at midnight."""
+    midnight = int(datetime.combine(EVENT_START, datetime.min.time(), TZ).timestamp())
+    return "\n".join([
+        "🔔 *jingle… jingle…* 🌙",
+        "",
+        "Something is stirring at the North Pole.",
+        f"At the stroke of midnight (<t:{midnight}:R>), this channel will never "
+        "count the same way again.",
+        "",
+        "🦢 *Twelve days. Twelve rules. One true love.* 🎁",
+    ])
+
+
 def rules_for(day):
     return DAYS.get(day, NORMAL_RULES) if day else NORMAL_RULES
 

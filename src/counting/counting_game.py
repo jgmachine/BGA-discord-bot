@@ -448,8 +448,11 @@ class CountingGame(commands.Cog):
             if not announcements.should_announce():
                 return
             day = christmas.day_number()
-            # Claim before sending: each day's verse and the recap post at most once.
-            if day and self.database.claim_flag(f"xmas-verse-{day}"):
+            # Claim before sending: the teaser, each verse and the recap post at most once.
+            if christmas.before_event() and self.database.claim_flag("xmas-teaser"):
+                await channel.send(christmas.teaser_text())
+                logger.info("🎄 Posted the 12 Days teaser")
+            elif day and self.database.claim_flag(f"xmas-verse-{day}"):
                 self.last_counter = None
                 self._start_new_round()
                 leaders = [(f"<@{uid}>", total) for uid, total in self.database.gift_leaders(3)]
