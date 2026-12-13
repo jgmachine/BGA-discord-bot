@@ -19,29 +19,8 @@ from .engine.expedition import Dungeon
 
 logger = logging.getLogger("dungeon")
 NO_PINGS = discord.AllowedMentions.none()
+LAYOUT_FORMAT = "v2"  # Discord's Components V2 layout
 STAT_BUTTONS = (("might", "💪"), ("agility", "🏃"), ("wits", "🧠"), ("vitality", "❤️"))
-
-
-def expedition_view(d):
-    """Buttons for the shared message. They're routed by custom_id in on_interaction."""
-    view = discord.ui.View(timeout=None)
-    exp = d.exp
-    if not exp.active:
-        view.add_item(discord.ui.Button(label="New expedition", emoji="🕯️",
-                                        style=discord.ButtonStyle.success, custom_id="dgn:new"))
-        view.add_item(discord.ui.Button(label="Character", emoji="🎒", custom_id="dgn:me"))
-        return view
-    for i, (action, emoji, label) in enumerate(d.room_actions()[:20]):
-        style = discord.ButtonStyle.danger if action.startswith("attack") else discord.ButtonStyle.primary
-        view.add_item(discord.ui.Button(label=label[:80], emoji=emoji, style=style,
-                                        custom_id=f"dgn:a:{action}", row=i // 5))
-    view.add_item(discord.ui.Button(label="Character", emoji="🎒", custom_id="dgn:me", row=4))
-    view.add_item(discord.ui.Button(label="Back to town", emoji="🏠", custom_id="dgn:leave", row=4))
-    view.add_item(discord.ui.Button(label="Onward", emoji="▶️", custom_id="dgn:onward", row=4,
-                                    disabled=not exp.room.cleared,
-                                    style=discord.ButtonStyle.success if exp.room.cleared
-                                    else discord.ButtonStyle.secondary))
-    return view
 
 
 class DungeonCog(commands.Cog):
@@ -57,6 +36,17 @@ class DungeonCog(commands.Cog):
         self.dungeon = Dungeon(self.content, SqliteStore(self.db))
         self.lock = asyncio.Lock()
         self.message = None  # the current expedition message
+        self.summary = None  # (serial, one-line summary, has art) of the room on that message
+        self._state = {}     # dungeon_state values cached in memory, so the 2s loop doesn't hit the DB
+
+    def state(self, key):
+        if key not in self._state:
+            self._state[key] = self.db.get_state(key)
+        return self._state[key]
+
+    def set_state(self, key, value):
+        self._state[key] = value
+        self.db.set_state(key, value)
 
     async def cog_load(self):
         self.loop.start()
@@ -91,40 +81,65 @@ class DungeonCog(commands.Cog):
         if channel is None or d.exp is None:
             return
         serial = str(d.exp.serial)
-        message_id = self.db.get_state("message_id")
-        same_room = message_id and self.db.get_state("message_serial") == serial
+        message_id = self.state("message_id")
+        # Messages from before the new layout are embeds, which can't be edited into it: replace those.
+        current = self.state("message_format") == LAYOUT_FORMAT
+        same_room = message_id and current and self.state("message_serial") == serial
         if same_room and not d.dirty:
             return
+        if same_room and (self.message is None or str(self.message.id) != message_id):
+            try:
+                self.message = await channel.fetch_message(int(message_id))
+            except discord.NotFound:
+                logger.info("Dungeon message was deleted; posting a new one")
+                same_room = False
         async with self.lock:
-            embed, files = render.expedition_embed(d, time.time())
-            view = expedition_view(d)
+            attached = {a.filename.rsplit(".", 1)[0] for a in self.message.attachments} if same_room else None
+            view = render.room_layout(d, time.time(), attached)
+            files = [] if same_room else render.room_files(d)
+            summary = (serial, render.room_summary(d), bool(render.gallery_art(d)))
             d.dirty = False
         if same_room:
             try:
-                if self.message is None or str(self.message.id) != message_id:
-                    self.message = await channel.fetch_message(int(message_id))
-                await self.message.edit(embed=embed, view=view)
+                await self.message.edit(view=view)
+                self.summary = summary
                 return
             except discord.NotFound:
                 logger.info("Dungeon message was deleted; posting a new one")
+                async with self.lock:
+                    view = render.room_layout(d, time.time())
+                    files = render.room_files(d)
         elif message_id:
-            try:  # freeze the previous room's message: keep its story, drop its buttons
-                old = self.message if (self.message and str(self.message.id) == message_id) \
-                    else await channel.fetch_message(int(message_id))
+            await self.retire(channel, message_id, current)
+        self.message = await channel.send(view=view, files=files, allowed_mentions=NO_PINGS)
+        self.summary = summary
+        self.set_state("message_id", str(self.message.id))
+        self.set_state("message_serial", serial)
+        self.set_state("message_format", LAYOUT_FORMAT)
+
+    async def retire(self, channel, message_id, current):
+        """Shrink the previous room's message to a one-line summary (or, for an old
+        embed message, just drop its buttons)."""
+        try:
+            old = self.message if (self.message and str(self.message.id) == message_id) \
+                else await channel.fetch_message(int(message_id))
+            if not current:
                 await old.edit(view=None)
-            except discord.HTTPException:
-                pass
-        self.message = await channel.send(embed=embed, files=files, view=view, allowed_mentions=NO_PINGS)
-        self.db.set_state("message_id", str(self.message.id))
-        self.db.set_state("message_serial", serial)
+                return
+            text, has_art = (self.summary[1], self.summary[2]) if self.summary \
+                else ("*The party moved on.*", False)
+            keep = [a for a in old.attachments if a.filename == "room.webp"]
+            await old.edit(view=render.summary_layout(text, has_art and bool(keep)), attachments=keep)
+        except discord.HTTPException:
+            logger.exception("Couldn't retire the previous dungeon message")
 
     async def post_opening(self):
         """The one-time "the dungeon is open" post, ahead of the first expedition message.
         Production only, and claimed before sending so it can never post twice."""
         channel = self.channel()
-        if channel is None or self.db.get_state("opening_posted") or not announcements.should_announce():
+        if channel is None or self.state("opening_posted") or not announcements.should_announce():
             return
-        self.db.set_state("opening_posted", str(int(time.time())))
+        self.set_state("opening_posted", str(int(time.time())))
         embed, files = render.opening_embed(self.content)
         try:
             await channel.send(embed=embed, files=files, allowed_mentions=NO_PINGS)
@@ -163,6 +178,8 @@ class DungeonCog(commands.Cog):
         async with self.lock:
             if cid.startswith("dgn:a:"):
                 result = d.act(user.id, user.display_name, cid[len("dgn:a:"):], now)
+            elif cid == "dgn:s":  # the "more to deal with" dropdown
+                result = d.act(user.id, user.display_name, interaction.data["values"][0], now)
             elif cid == "dgn:leave":
                 result = d.leave(user.id, now)
             elif cid == "dgn:onward":
