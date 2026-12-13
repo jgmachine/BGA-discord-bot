@@ -1,15 +1,28 @@
 """Builds the Discord messages for the dungeon from engine state: the room board,
 the round logs, the private orders panel and the character sheet."""
+import io
+
 import discord
 
+from . import mapdraw
 from .engine import characters as ch
 from .engine.content import ART_DIR
-from .engine.expedition import EFFECT_ICONS, EFFECT_WORDS
+from .engine.expedition import EFFECT_ICONS, EFFECT_WORDS, ROOM_KINDS
 
 ZONE_COLORS = {"toy-workshop": 0xB3261E}
 STATUS_TITLES = {
-    "victory": "🏆 Expedition #{n} is victorious!",
-    "abandoned": "🕸️ Expedition #{n} was abandoned",
+    "victory": "🏆 Run #{n} is victorious!",
+    "failed": "🌑 Run #{n} failed: the candle went out",
+    "abandoned": "🕸️ Run #{n} was abandoned",
+}
+KIND_TEXT = {  # what each kind of room on the map holds, for the crossroads
+    "fight": "monsters, maybe a lock or a trap",
+    "elite": "one tough monster with a twist. Sure loot, and sometimes a unique",
+    "treasure": "chests to open (double coins), and traps guarding them",
+    "hearth": "a warm fire: everyone heals and the candle is relit a little",
+    "odd": "something strange to poke at. It might bless you, or not",
+    "boss": "the end of the run",
+    "hidden": "nobody knows until you walk in",
 }
 BETA = "🧪 beta · work in progress"
 
@@ -63,30 +76,62 @@ def problem_text(d, p):
         return (f"{p.emoji} **{p.name}**{tag}{marks}\n-# {weakness_text(d, p)}\n"
                 f"`{bar(left, need, 10)}` {left}/{need}")
     if p.resolved:
-        outcome = {"lock": "opened", "trap": "disarmed"}.get(p.kind, "went off!" if p.failed else "wrangled")
+        outcome = {"lock": "opened", "trap": "disarmed", "odd": "investigated"}.get(
+            p.kind, "went off!" if p.failed else "wrangled")
         return f"~~{p.emoji} {p.name}~~ {outcome}"
-    note = {"lock": "optional, better loot", "trap": "may catch anyone each round"}.get(p.kind) or \
+    if p.kind == "odd":
+        return f"{p.emoji} **{p.name}** · ❓ one poke to find out what it does\n-# {d.content.obstacles[p.ref].flavor}"
+    note = {"lock": "optional, better loot" if p.optional else "open it to move on",
+            "trap": "may catch anyone each round"}.get(p.kind) or \
         f"goes off in **{p.timer}** round{'s' if p.timer != 1 else ''}!"
     return f"{p.emoji} **{p.name}** · {note}\n`{bar(p.done, need, 10)}` {p.done}/{need}"
 
 
+MAP = "map"   # the drawn map's attachment name (map.jpg)
+
+
 def gallery_art(d):
-    """[(attachment name, art name)]: the room, plus up to two of its monsters."""
+    """[(attachment name, art name or MAP)]: in a room, the room, its toughest monster and the
+    map; at a crossroads, or once the run is over, just the map."""
     exp = d.exp
+    if exp.phase == "crossroads" or not exp.active or exp.room.kind == "entrance":
+        return [(MAP, MAP)] if exp.nodes else [("room", d.room_def().art)]
     out = [("room", d.room_def().art)]
-    seen = set()
     foes = sorted((p for p in exp.room.problems if p.kind == "monster"),
                   key=lambda p: (not p.boss, -p.size, p.pid))
-    for p in foes:
-        if p.ref in seen or len(out) == 3:
-            continue
-        seen.add(p.ref)
-        out.append((f"foe{len(out)}", d.content.monsters[p.ref].art))
-    return [(key, art) for key, art in out if art_path(art)]
+    if foes:
+        out.append(("foe1", d.content.monsters[foes[0].ref].art))
+    out = [(key, art) for key, art in out if art_path(art)]
+    return out + ([(MAP, MAP)] if exp.nodes else [])
+
+
+def _filename(key):
+    return f"{key}.jpg" if key == MAP else f"{key}.webp"
+
+
+def map_file(d, name=MAP):
+    return discord.File(io.BytesIO(mapdraw.draw_map(d)), filename=f"{name}.jpg")
 
 
 def room_files(d):
-    return [discord.File(art_path(art), filename=f"{key}.webp") for key, art in gallery_art(d)]
+    return [map_file(d) if art == MAP else discord.File(art_path(art), filename=_filename(key))
+            for key, art in gallery_art(d)]
+
+
+def run_line(d):
+    """'🕯️ 9 of 16 flames · 🌑 Power cut': the candle and the run's twists."""
+    exp = d.exp
+    parts = [f"🕯️ **{exp.candle}** of {exp.candle_max} flames"]
+    for tid in exp.twists:
+        tw = d.content.twists.get(tid)
+        if tw:
+            parts.append(f"{tw['emoji']} {tw['name']}")
+    return " · ".join(parts)
+
+
+def twist_text(d):
+    return "\n".join(f"-# {tw['emoji']} **{tw['name']}:** {tw['text']}"
+                     for tw in (d.content.twists.get(t) for t in d.exp.twists) if tw)
 
 
 def room_layout(d, now, attached=None):
@@ -110,23 +155,31 @@ def _room_layout(d, now, attached, party_lines, between_lines):
     box = discord.ui.Container(accent_colour=color)
 
     total = d.total_rooms(exp.room.floor)
-    where = "⚔️ Boss room" if exp.room.boss else f"Room {exp.room.number} of {total}"
-    if exp.active:
+    crossroads = exp.active and (exp.phase == "crossroads" or exp.room.kind == "entrance")
+    kind_emoji, kind_label = ROOM_KINDS.get(exp.room.kind, ("⚔️", "Fight"))
+    where = f"{kind_emoji} {kind_label} · step {exp.room.number} of {total}"
+    if crossroads:
+        header = (f"## Floor {exp.room.floor} · 🚪 The way forks\n*Paths lead off into the dark. "
+                  f"Everyone gets a vote; the doors open on the hour.*\n-# Run #{exp.number} · {BETA}")
+    elif exp.active:
         header = (f"## Floor {exp.room.floor} · {room.name}\n*{room.flavor}*\n"
-                  f"-# {where} · Expedition #{exp.number} · {BETA}")
+                  f"-# {where} · Run #{exp.number} · {BETA}")
     else:
         header = (f"## {STATUS_TITLES[exp.status].format(n=exp.number)}\n"
                   f"-# Floor {exp.room.floor} · {room.name} · {BETA}")
     box.add_item(discord.ui.TextDisplay(header))
     art = [(key, a) for key, a in gallery_art(d) if attached is None or key in attached]
     if art:
-        box.add_item(discord.ui.MediaGallery(*[discord.MediaGalleryItem(f"attachment://{key}.webp")
-                                               for key, _ in (art if exp.active else art[:1])]))
+        box.add_item(discord.ui.MediaGallery(*[discord.MediaGalleryItem(f"attachment://{_filename(key)}")
+                                               for key, _ in art]))
+    if exp.nodes:
+        box.add_item(discord.ui.TextDisplay(run_line(d)))
 
     if not exp.active:
         box.add_item(discord.ui.Separator())
         opens = f"<t:{int(exp.next_at)}:R>" if exp.next_at > now else "any moment now"
-        box.add_item(discord.ui.TextDisplay(f"🕯️ **The next expedition opens {opens}.**"))
+        box.add_item(discord.ui.TextDisplay(f"🕯️ **The next run opens {opens}**, on a new map. Levels, "
+                                            f"stashes, uniques and what's been learned carry over."))
         box.add_item(discord.ui.ActionRow(_button("dgn:me", "🎒", "Character")))
         view.add_item(box)
         return view
@@ -137,18 +190,41 @@ def _room_layout(d, now, attached, party_lines, between_lines):
     box.add_item(discord.ui.TextDisplay(f"### ⏳ Next round <t:{nxt}:R>\n"
                                         f"-# Round {exp.round_no + 1} at <t:{nxt}:t> · {who}"))
     box.add_item(discord.ui.Separator())
-    for chunk in _chunks([problem_text(d, p) for p in exp.room.problems], 1200):
-        box.add_item(discord.ui.TextDisplay(chunk))
+    if crossroads:
+        box.add_item(discord.ui.TextDisplay(fork_text(d)))
+    else:
+        for chunk in _chunks([problem_text(d, p) for p in exp.room.problems], 1200):
+            box.add_item(discord.ui.TextDisplay(chunk))
     box.add_item(discord.ui.Separator())
     box.add_item(discord.ui.TextDisplay(party_text(d, now, party_lines)))
     if exp.between and between_lines:
         box.add_item(discord.ui.Separator())
         box.add_item(discord.ui.TextDisplay("-# Since the last round\n" + "\n".join(exp.between[-between_lines:])))
     box.add_item(discord.ui.ActionRow(
-        _button("dgn:open", "⚔️", "Pick your move", discord.ButtonStyle.danger),
-        _button("dgn:me", "🎒", "Character")))
+        _button("dgn:open", "🚪" if crossroads else "⚔️", "Vote on the way" if crossroads else "Pick your move",
+                discord.ButtonStyle.danger),
+        _button("dgn:me", "🎒", "Character"),
+        _button("dgn:map", "🗺️", "Map")))
     view.add_item(box)
     return view
+
+
+def fork_text(d):
+    """The doors open at a crossroads: what's behind each (as far as anyone knows) and who's
+    voting for it."""
+    exp = d.exp
+    votes = d.votes()
+    lines = []
+    for nid in sorted(exp.choices, key=lambda c: exp.nodes[c]["slot"]):
+        kind = d.node_kind(nid)
+        emoji, label = ROOM_KINDS[kind]
+        names = votes.get(nid, [])
+        who = f" · **{len(names)}** vote{'s' if len(names) != 1 else ''}: {', '.join(names[:8])}" if names else ""
+        place = d.door_name(nid).split(" (")[0].replace("the ", "").capitalize()
+        lines.append(f"{emoji} **{place}: {label}**{who}\n-# {KIND_TEXT[kind]}")
+    lines.append("-# Most votes wins; a tie is a coin flip. If nobody votes, the lights pick for you.")
+    twists = twist_text(d)
+    return "\n".join(lines) + (f"\n{twists}" if twists else "")
 
 
 def _chunks(lines, limit):
@@ -179,7 +255,7 @@ def party_text(d, now, max_lines=MAX_PARTY_LINES):
         if len(party) > max_lines:
             lines.append(f"-# …and {len(party) - max_lines} more")
     else:
-        lines.append("**Nobody's in the fight.** Press **Pick your move** to join. You'll pick one move "
+        lines.append("**Nobody's in yet.** Press the red button to join. You'll pick one move "
                      "each round, and once you're in, you're in until the floor is done.")
     if 0 < len(party) < need:  # a hint, never the number: how many it takes is for players to find out
         lines.append("-# ⚠️ The monsters here look like a lot for " + ("one adventurer" if len(party) == 1 else
@@ -253,6 +329,9 @@ def orders_panel(d, player, message, now):
                              "tangle": ": worse aim and no dodging next round."}[e])
         if order:
             status.append(f"✅ **Your move:** {d.order_label(order)}. You can still change it.")
+        elif exp.phase == "crossroads":
+            status.append("🚪 **The way forks.** Vote for a path below (or bandage someone). The doors open "
+                          "on the hour.")
         else:
             status.append("⚠️ **No move picked yet.** If you don't pick one, you'll just stand there, "
                           "and monsters can still hit you.")
@@ -261,11 +340,12 @@ def orders_panel(d, player, message, now):
     elif recovering:
         status.append(f"🛏️ You're in the infirmary. Back in action <t:{int(recovering)}:R>.")
     elif active:
-        status.append(f"🏠 You're in town ({s['max_hp']} HP). Pick a move to join the fight. Once you're in, "
+        what = "Vote on the way" if exp.phase == "crossroads" else "Pick a move"
+        status.append(f"🏠 You're in town ({s['max_hp']} HP). {what} to join. Once you're in, "
                       f"you're in until floor {exp.room.floor} is done, and you'll need a move every round.")
     else:
         opens = f"<t:{int(exp.next_at)}:R>" if exp and exp.next_at > now else "shortly"
-        status.append(f"🕯️ The next expedition opens {opens}.")
+        status.append(f"🕯️ The next run opens {opens}.")
     box.add_item(discord.ui.TextDisplay("\n".join(status)))
 
     if active:
@@ -292,7 +372,27 @@ def orders_panel(d, player, message, now):
                 row.add_item(_button(f"dgn:pu:{found[0].id}", emoji, f"{verb} {name} ×{len(found)}"[:80],
                                      discord.ButtonStyle.primary))
     row.add_item(_button("dgn:me", "🎒", "Character"))
+    if active and exp.nodes:
+        row.add_item(_button("dgn:map", "🗺️", "Map"))
     box.add_item(row)
+    view.add_item(box)
+    return view
+
+
+def map_view(d):
+    """The run's map, privately: the picture, the candle and twists, and a key to the medallions."""
+    exp = d.exp
+    view = discord.ui.LayoutView(timeout=None)
+    box = discord.ui.Container(accent_colour=_zone_color(d))
+    box.add_item(discord.ui.TextDisplay(f"### 🗺️ Run #{exp.number} · floor {exp.room.floor}\n{run_line(d)}"))
+    box.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://map.jpg")))
+    key = " · ".join(f"{e} {label}" for k, (e, label) in ROOM_KINDS.items())
+    lines = [f"-# {key}",
+             "-# 🔴 the way you came · ✔️ cleared · faded: out of reach · 🕯️ where the party is",
+             "-# The candle burns down every few hours, and every fall puts out a flame. When it's out, "
+             "the run is over and the workshop draws a new map."]
+    twists = twist_text(d)
+    box.add_item(discord.ui.TextDisplay("\n".join(lines) + (f"\n{twists}" if twists else "")))
     view.add_item(box)
     return view
 
@@ -417,6 +517,73 @@ def combat_announcement():
     box.add_item(discord.ui.TextDisplay(
         "-# 🧪 Still a **beta**: numbers will move as we see how real fights go. Say what feels off "
         "right here in the channel."))
+    view.add_item(box)
+    return view
+
+
+RUNS_TITLE = "## 🗺️ Runs, maps and a candle: the workshop changes every time"
+
+
+def runs_announcement(d):
+    """(view, files): the one-time post about rogue-like runs, with the live map."""
+    view = discord.ui.LayoutView(timeout=None)
+    box = discord.ui.Container(accent_colour=0xB3261E)
+    box.add_item(discord.ui.TextDisplay(
+        f"{RUNS_TITLE}\n"
+        "The Workshop Below is now a **rogue-like**. Every run draws a new map, and the first few runs "
+        "probably won't make it to the bottom. That's the idea: you come back stronger, and the "
+        "workshop is never the same twice."))
+    files = []
+    if d.exp is not None and d.exp.nodes:
+        box.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://map.jpg")))
+        files.append(map_file(d))
+    box.add_item(discord.ui.Separator())
+    box.add_item(discord.ui.TextDisplay(
+        "🗺️ **A new map every run.** Each floor is a few steps deep, and paths fork. At every fork the "
+        "party gets **an hour to vote** on the way: ⚔️ fights, 💀 elites (one tough monster with a twist, "
+        "sure loot), 🎁 treasure, 🔥 hearths (heal up, relight the candle), ❓ odd finds (they might bless "
+        "you, or not) and ❔ rooms nobody can see into. The 👑 boss waits at the bottom, and it isn't always "
+        "the same one.\n"
+        "🕯️ **The candle.** Every run gets one. It burns down every few hours, and every fall puts out a "
+        "flame (everyone falling at once, more). When it goes out, the run is over: whoever's still inside "
+        "loses their bag, and the workshop redraws itself.\n"
+        "🎲 **Twists.** Each run rolls a twist or two (a power cut, frozen pipes, a sugar rush…) and some "
+        "monsters show up armored, frenzied, gilded or giant.\n"
+        "🟣 **Uniques.** One-of-a-kind finds with powers (Krampus's Switch, Befana's Broom, the "
+        "Lamplighter's Wick…). They come from elites, odd finds and bosses, and they're yours for good.\n"
+        "💪 **What carries over:** your level, your stash, your uniques, and every weak spot anyone has "
+        "found. Each try makes the next one easier."))
+    box.add_item(discord.ui.Separator())
+    box.add_item(discord.ui.TextDisplay(
+        "-# 🧪 Still a **beta**. Your characters are kept. The run that was going on has been wrapped up, "
+        "and everyone inside was carried home with their loot. Press **🗺️ Map** on the board any time."))
+    view.add_item(box)
+    return view, files
+
+
+def run_record(d):
+    """The record of a run that just ended, with its final map."""
+    exp = d.exp
+    won = exp.status == "victory"
+    view = discord.ui.LayoutView(timeout=None)
+    box = discord.ui.Container(accent_colour=0xD4AF37 if won else 0x444444)
+    walked = len(exp.trail)
+    head = STATUS_TITLES[exp.status].format(n=exp.number)
+    hours = max(1, round((exp.ended_at - exp.started_at) / 3600))
+    lines = [f"## {head}",
+             f"Reached **floor {exp.room.floor}**, {walked} room{'s' if walked != 1 else ''} along the map, "
+             f"in {exp.round_no} rounds (about {hours} hours)."]
+    box.add_item(discord.ui.TextDisplay("\n".join(lines)))
+    box.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://map.jpg")))
+    facts = [run_line(d)]
+    if exp.falls:
+        falls = sorted(exp.falls.items(), key=lambda kv: -kv[1])
+        facts.append("💀 Falls: " + ", ".join(f"{n} ×{k}" if k > 1 else n for n, k in falls[:10]))
+    if exp.found:
+        facts.append("🟣 Uniques found: " + "; ".join(exp.found[:8]))
+    facts.append("-# A new run opens shortly, on a new map. Levels, stashes, uniques and weak spots carry over."
+                 if not won else "-# A new run opens shortly. Can you do it again?")
+    box.add_item(discord.ui.TextDisplay("\n".join(facts)))
     view.add_item(box)
     return view
 

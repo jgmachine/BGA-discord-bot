@@ -29,10 +29,10 @@ BASE_BAG = 8
 STASH_SIZE = 60
 STARTING_KIT = ("elf-apron", "eggnog", "eggnog")
 
-RARITIES = ("common", "uncommon", "rare", "legendary")
-RARITY_WEIGHTS = (62, 27, 9, 2)
-RARITY_EMOJI = {"common": "⚪", "uncommon": "🟢", "rare": "🔵", "legendary": "🟠"}
-RARITY_VALUE = {"common": 1, "uncommon": 2, "rare": 4, "legendary": 10}
+RARITIES = ("common", "uncommon", "rare", "legendary", "unique")
+RARITY_WEIGHTS = (62, 27, 9, 2, 0)   # uniques never roll: they're found (roll_unique)
+RARITY_EMOJI = {"common": "⚪", "uncommon": "🟢", "rare": "🔵", "legendary": "🟠", "unique": "🟣"}
+RARITY_VALUE = {"common": 1, "uncommon": 2, "rare": 4, "legendary": 10, "unique": 6}
 LEGENDARY_BOOST = 1.5
 SCALING_MODS = {"might", "agility", "wits", "vitality", "damage", "armor", "hp", "heal"}
 
@@ -181,7 +181,7 @@ def item_label(content, item):
 MOD_LABELS = {"might": "Might", "agility": "Agility", "wits": "Wits", "vitality": "Vitality",
               "damage": "dmg", "armor": "armor", "hp": "HP", "crit": "% crit", "dodge": "% dodge",
               "heal": "healing", "coins": "% coins", "xp": "% XP", "loot": "% loot",
-              "warmth": "max Warmth", "stun": "% stun", "bag": "bag slots"}
+              "warmth": "max Warmth", "stun": "% stun", "bag": "bag slots", "aim": "% to hit"}
 
 
 def item_summary(content, item):
@@ -206,6 +206,8 @@ def item_summary(content, item):
     for k, v in item_auras(content, item).items():
         label = MOD_LABELS[k]
         parts.append(f"party +{v}{label}" if label.startswith("%") else f"party +{v} {label}")
+    if base.power:
+        parts.append(POWER_TEXT[base.power])
     return " · ".join(parts)
 
 
@@ -225,7 +227,7 @@ def roll_rarity(rng, bump=0):
 
 def roll_item(content, floor, rng, bump=0, consumables=True):
     pool = [i for i in content.items.values()
-            if floor in i.floors and (consumables or i.slot != "consumable")]
+            if floor in i.floors and not i.unique and (consumables or i.slot != "consumable")]
     base = rng.choices(pool, weights=[i.weight for i in pool])[0]
     if base.slot == "consumable":
         return Item(id=0, base=base.id, ilvl=floor, location="bag")
@@ -239,6 +241,29 @@ def roll_item(content, floor, rng, bump=0, consumables=True):
         if options:
             setattr(item, kind, rng.choice(options))
     return item
+
+
+POWER_TEXT = {  # a unique's power, in a few words (the item's flavor tells the rest)
+    "flinch": "✴️ hits can make foes flinch",
+    "sure-hands": "✴️ disarms never misfire, twice as fast",
+    "reveal": "✴️ shows weak spots",
+    "keep-half": "✴️ keep half your bag if you fall",
+    "crush-heal": "✴️ crushing hits heal you",
+}
+
+
+def roll_unique(content, player, floor, rng):
+    """A unique this player doesn't have yet, or None when they've found them all."""
+    owned = {i.base for i in player.items}
+    pool = [i for i in content.items.values() if i.unique and i.id not in owned]
+    if not pool:
+        return None
+    base = rng.choices(pool, weights=[i.weight for i in pool])[0]
+    return Item(id=0, base=base.id, rarity="unique", ilvl=floor, location="bag")
+
+
+def has_power(content, player, power):
+    return any(i.equipped and content.items[i.base].power == power for i in player.items)
 
 
 # --- derived stats -----------------------------------------------------------
@@ -265,7 +290,7 @@ def stats(content, player, auras=None):
         damage=weapon_damage(content, weapon),
         damage_bonus=max(0.0, main * 0.5) + mods.get("damage", 0),
         dtype=(wbase.dtype if wbase and wbase.dtype else FAMILY_TYPE[family]),
-        accuracy=BASE_ACCURACY + 3 * main,
+        accuracy=BASE_ACCURACY + 3 * main + mods.get("aim", 0),
         family=family,
         offhand=off_family,
         block=content.items[offhand.base].block if offhand else 0.0,

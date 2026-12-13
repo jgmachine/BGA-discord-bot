@@ -11,3 +11,6 @@ tinsel: {name: tinsel, weak: slash, resist: flame}
 wood: {name: wood, weak: flame, resist: slash}
 strings: {name: puppet strings, weak: slash, resist: crush}
 porcelain: {name: porcelain, weak: crush, resist: slash}
+paper: {name: wrapping paper, weak: flame, resist: pierce}
+fur: {name: matted fur, weak: pierce, resist: flame}
+gold: {name: gilt, weak: pierce, resist: slash}   # the "Gilded" twist: a new weakness to find

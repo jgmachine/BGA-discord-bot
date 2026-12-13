@@ -46,7 +46,7 @@ def render(key, cfg, name, subject):
     body = json.dumps({
         "model": cfg["model"],
         "prompt": f"{cfg['style']}\n\n{subject}",
-        "size": cfg["size"],
+        "size": cfg.get("sizes", {}).get(name, cfg["size"]),  # a few images (maps) are wide
         "quality": cfg["quality"],
         "n": 1,
     }).encode()

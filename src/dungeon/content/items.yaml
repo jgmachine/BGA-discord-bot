@@ -481,3 +481,70 @@ fruitcake:
   weight: 5
   floors: [1, 2, 3]
   flavor: Dense enough to bend light. Throw it at a monster for big damage.
+
+# --- uniques: one of a kind, with a power, never random drops ------------------
+# They come only from 💀 elites, ❓ odd finds and the final boss, and nobody gets
+# the same one twice. They stay in your stash between runs.
+# power: flinch | sure-hands | reveal | keep-half | crush-heal (see engine/expedition.py)
+krampus-switch:
+  name: Krampus's Switch
+  slot: trinket
+  unique: true
+  power: flinch
+  value: 30
+  weight: 1
+  floors: [1, 2, 3]
+  flavor: Birch twigs that remember every naughty child. Your hits can make a foe flinch and lose its next blow, even a boss.
+
+befana-broom:
+  name: Befana's Broom
+  slot: trinket
+  unique: true
+  power: sure-hands
+  value: 30
+  weight: 1
+  floors: [1, 2, 3]
+  flavor: The old witch sweeps every house she visits. Your disarms never set a trap off and go twice as fast.
+
+lamplighters-wick:
+  name: The Lamplighter's Wick
+  slot: trinket
+  unique: true
+  power: reveal
+  value: 30
+  weight: 1
+  floors: [1, 2, 3]
+  flavor: A wick that never burns down. When a room opens, you see what its monsters are weak to, and tell everyone.
+
+belsnickels-sack:
+  name: Belsnickel's Sack
+  slot: trinket
+  unique: true
+  power: keep-half
+  mods: {bag: 3}
+  value: 30
+  weight: 1
+  floors: [1, 2, 3]
+  flavor: Patched fur, bottomless, and hard to take from you. Three more bag slots, and if you fall you keep half your bag.
+
+rolling-pin:
+  name: Mrs. Claus's Rolling Pin
+  slot: weapon
+  family: hammer
+  damage: [3, 6]
+  unique: true
+  power: crush-heal
+  value: 30
+  weight: 1
+  floors: [1, 2, 3]
+  flavor: Flattened a thousand batches of dough and one burglar. Your crushing hits patch you up a little.
+
+north-star-shard:
+  name: Shard of the North Star
+  slot: trinket
+  unique: true
+  aura: {aim: 5}
+  value: 30
+  weight: 1
+  floors: [1, 2, 3]
+  flavor: A splinter of the star that guides the sleigh. Everyone in the party aims truer (+5% to hit).

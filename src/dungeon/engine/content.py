@@ -13,7 +13,11 @@ FAMILIES = {"dagger", "hammer", "whip", "spear", "tome", "shield", "lantern", "f
 DAMAGE_TYPES = ("slash", "pierce", "crush", "flame")
 EFFECTS = ("bleed", "daze", "blind", "tangle")
 MOD_KEYS = {"might", "agility", "wits", "vitality", "damage", "armor", "hp", "crit", "dodge",
-            "heal", "coins", "xp", "loot", "warmth", "stun", "bag"}
+            "heal", "coins", "xp", "loot", "warmth", "stun", "bag", "aim"}
+POWERS = {"flinch", "sure-hands", "reveal", "keep-half", "crush-heal"}
+ROOM_KINDS = ("fight", "elite", "treasure", "hearth", "odd", "boss")
+TWIST_KEYS = {"name", "emoji", "text", "aim", "flame", "monster_damage", "monster_hp", "loot", "coins", "xp",
+              "candle", "hearth", "relight", "rooms", "lantern_aim"}
 
 
 @dataclass(frozen=True)
@@ -31,6 +35,7 @@ class MonsterDef:
     art: str
     flavor: str
     boss: bool = False
+    elite: bool = False      # only shows up in 💀 elite rooms
     material: str = None     # materials.yaml: what it's weak to and resists
     evasion: int = 0         # % off everyone's chance to hit it
     inflicts: dict = field(default_factory=dict)  # effect -> % chance per hit
@@ -78,6 +83,8 @@ class ItemDef:
     effect: str = None
     amount: int = 0
     starter: bool = False
+    unique: bool = False   # one of a kind, with a power; never a random drop
+    power: str = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +114,7 @@ class FloorDef:
     party: int = 1   # the fewest adventurers it's built for
     boss: str = None
     boss_room: str = None
+    bosses: tuple = ()  # the last floor's boss is one of these, each run
 
 
 @dataclass
@@ -120,6 +128,7 @@ class Content:
     floors: dict   # number -> FloorDef
     town: dict
     materials: dict = field(default_factory=dict)  # id -> MaterialDef
+    twists: dict = field(default_factory=dict)     # id -> dict (twists.yaml)
 
     @property
     def last_floor(self):
@@ -175,9 +184,16 @@ def load_content(base=CONTENT_DIR):
                       "rooms": list(z["rooms"]), "boss_rooms": list(z.get("boss_rooms", {}))}
         for rid, r in {**z["rooms"], **z.get("boss_rooms", {})}.items():
             rooms[rid] = RoomDef(id=rid, zone=zid, **r)
-    floors = {int(n): FloorDef(number=int(n), **f) for n, f in world["floors"].items()}
+    floors = {}
+    for n, f in world["floors"].items():
+        f = dict(f)
+        f["bosses"] = tuple(f.get("bosses") or ([f["boss"]] if f.get("boss") else []))
+        f["boss"] = f["bosses"][0] if f["bosses"] else None
+        floors[int(n)] = FloorDef(number=int(n), **f)
+    twists = {tid: dict(tw) for tid, tw in _load("twists.yaml", base).items()}
     return Content(monsters=monsters, obstacles=obstacles, items=items, affixes=affixes,
-                   zones=zones, rooms=rooms, floors=floors, town=world["town"], materials=materials)
+                   zones=zones, rooms=rooms, floors=floors, town=world["town"], materials=materials,
+                   twists=twists)
 
 
 def validate(content):
@@ -196,7 +212,7 @@ def validate(content):
         if not {mat.weak, mat.resist} <= set(DAMAGE_TYPES) or mat.weak == mat.resist:
             problems.append(f"material {mat.id}: bad weak/resist")
     for o in content.obstacles.values():
-        if o.kind not in ("lock", "trap", "hazard"):
+        if o.kind not in ("lock", "trap", "hazard", "odd"):
             problems.append(f"obstacle {o.id}: unknown kind {o.kind}")
         if o.kind == "hazard" and o.timer < 1:
             problems.append(f"obstacle {o.id}: hazard needs a timer")
@@ -223,12 +239,23 @@ def validate(content):
     for f in content.floors.values():
         if f.zone not in content.zones:
             problems.append(f"floor {f.number}: unknown zone {f.zone}")
-        if f.boss and f.boss not in content.monsters:
-            problems.append(f"floor {f.number}: unknown boss {f.boss}")
+        for b in f.bosses:
+            if b not in content.monsters or not content.monsters[b].boss:
+                problems.append(f"floor {f.number}: unknown boss {b}")
         if f.boss_room and f.boss_room not in content.rooms:
             problems.append(f"floor {f.number}: unknown boss room {f.boss_room}")
         if not any(f.number in m.floors and not m.boss and m.weight for m in content.monsters.values()):
             problems.append(f"floor {f.number}: no monsters")
+    for i in content.items.values():
+        if i.power and i.power not in POWERS:
+            problems.append(f"item {i.id}: unknown power {i.power}")
+        if i.power and not i.unique:
+            problems.append(f"item {i.id}: only uniques have powers")
+    for tid, tw in content.twists.items():
+        if not set(tw) <= TWIST_KEYS or not {"name", "emoji", "text"} <= set(tw):
+            problems.append(f"twist {tid}: bad keys {set(tw) - TWIST_KEYS}")
+        if not set(tw.get("rooms", {})) <= set(ROOM_KINDS):
+            problems.append(f"twist {tid}: unknown room kinds")
     if not content.starters():
         problems.append("no starter weapons")
     return problems

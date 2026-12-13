@@ -1,0 +1,56 @@
+# Run twists: every expedition rolls one (sometimes two), shown on the board.
+# Effects (all optional):
+#   aim: added to everyone's % to hit       flame: x damage for flame hits
+#   monster_damage: x monsters' blows        monster_hp: x monsters' HP
+#   loot: x loot chance                      coins: x coins
+#   xp: x XP                                 candle: added to the candle's flames
+#   hearth: share of max HP a hearth heals   relight: flames a hearth relights
+#   rooms: {kind: x weight on the map}       lantern_aim: lanterns cancel the aim penalty
+
+power-cut:
+  name: Power cut
+  emoji: "🌑"
+  text: The lights are out. Everyone's aim is worse, except whoever carries a lantern.
+  aim: -10
+  lantern_aim: true
+
+frozen-pipes:
+  name: Frozen pipes
+  emoji: "❄️"
+  text: Everything down here is frosted over. Flame does half again as much damage.
+  flame: 1.5
+
+sugar-rush:
+  name: Sugar rush
+  emoji: "🍬"
+  text: The monsters got into the candy stores. They hit harder, but they drop more loot.
+  monster_damage: 1.3
+  loot: 1.5
+
+overstock:
+  name: Overstock
+  emoji: "📦"
+  text: The storerooms are overflowing. More treasure rooms on the map.
+  rooms: {treasure: 2.5}
+
+short-wick:
+  name: Short wick
+  emoji: "🕯️"
+  text: Someone brought a stub of a candle. Fewer flames to spare, but double coins.
+  candle: -4
+  coins: 2
+
+kind-elves:
+  name: Kind elves
+  emoji: "🧝"
+  text: Somebody has been keeping the fires lit. More hearths, and they heal fully and relight more flames.
+  rooms: {hearth: 2}
+  hearth: 1.0
+  relight: 3
+
+night-shift:
+  name: Night shift
+  emoji: "🌙"
+  text: The night shift is tougher, and it teaches more. Monsters have more HP; everyone earns more XP.
+  monster_hp: 1.25
+  xp: 1.3

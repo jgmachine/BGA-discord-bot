@@ -19,7 +19,17 @@ def make(seed=1):
     store = ex.MemoryStore()
     d = ex.Dungeon(CONTENT, store, random.Random(seed))
     d.start_expedition(T0)
+    walk_in(d)
     return d, store
+
+
+def walk_in(d, kind="fight"):
+    """Skip the fork: walk straight into the first room, made a room of this kind."""
+    nid = d.exp.choices[0]
+    d.exp.nodes[nid]["kind"] = kind
+    d._enter(nid)
+    d.exp.between = []
+    return nid
 
 
 def add_player(d, uid, starter="workshop-hammer", now=T0, level=1):
@@ -99,7 +109,7 @@ def test_item_rolls_are_sane():
         ch.item_summary(CONTENT, item)
         if item.rarity == "rare":
             assert item.prefix and item.suffix
-    assert seen == set(ch.RARITIES)
+    assert seen == set(ch.RARITIES) - {"unique"}, "uniques are found, never rolled"
 
 
 def test_serialization_round_trip():
@@ -132,6 +142,7 @@ def test_rounds_run_on_the_hour_and_only_then():
 
 def test_clicking_more_does_nothing_until_the_round():
     d, store = make()
+    sure_hits(d)
     add_player(d, 1)
     sturdy(d)
     for i in range(20):
@@ -171,6 +182,7 @@ def test_idle_people_still_get_hit():
 
 def test_a_round_is_logged_both_ways():
     d, store = make(2)
+    sure_hits(d)
     add_player(d, 1)
     sturdy(d)
     move(d, 1)
@@ -291,13 +303,16 @@ def test_clearing_a_room_pays_everyone_who_helped_and_opens_the_next():
     for p in d.open_problems("monster"):
         p.size = p.done + 1
     serial = d.exp.serial
-    set_hp(store, 1, 999)
-    for p in d.open_problems("monster"):
-        move(d, 1, f"attack:{p.pid}")
+    for _ in range(10):
+        p1 = store.get_player(1)
+        p1.hp, p1.effects = 999, {}
+        store.save_player(p1)
+        move(d, 1, f"attack:{d.open_problems('monster')[0].pid}")
         next_round(d)
         if d.exp.serial != serial:
             break
-    assert d.exp.serial == serial + 1 and d.exp.room.number == 2, "next room opens by itself"
+    assert d.exp.serial > serial and (d.exp.phase == "crossroads" or d.exp.room.number == 2), \
+        "on to the next fork (or straight into the next room)"
     p2 = store.get_player(2)
     assert p2.xp > 0 and any("cleared" in n for n in p2.news)
     news = d.take_news(p2)
@@ -310,14 +325,15 @@ def test_finishing_a_floor_carries_everyone_home_with_their_loot():
     sure_hits(d)
     add_player(d, 1)
     move(d, 1)
-    f = CONTENT.floors[1]
-    d.exp.room = d._new_room(1, f.rooms + 1, boss=True) if f.boss else d._new_room(1, f.rooms)
+    last = next(nid for nid, n in d.exp.nodes.items() if n["floor"] == 1 and not n["links"])
+    d.exp.nodes[last]["kind"] = "fight"
+    d._enter(last)
     for prob in d.exp.room.problems:
         prob.size = 1
     p = store.get_player(1)
     p.add_item(ch.Item(id=0, base="jingle-bell", location="bag"))
     store.save_player(p)
-    verb = {"monster": "attack", "lock": "pick", "trap": "disarm", "hazard": "wrangle"}
+    verb = {"monster": "attack", "lock": "pick", "trap": "disarm", "hazard": "wrangle", "odd": "investigate"}
     for _ in range(12):
         if d.exp.room.floor != 1:
             break
@@ -330,7 +346,8 @@ def test_finishing_a_floor_carries_everyone_home_with_their_loot():
     assert any(i.base == "jingle-bell" and i.location == "stash" for i in p.items)
     assert any("Floor 1 is done" in n for n in p.news)
     assert any("Floor 1 is done" in line for line in lines_of(d))
-    assert move(d, 1, f"attack:{monster(d).pid}").message.startswith("🚪"), "a move joins the next floor"
+    assert d.exp.phase == "crossroads", "every floor opens on a fork"
+    assert move(d, 1, f"go:{d.exp.choices[0]}").message.startswith("🚪"), "a vote joins the next floor"
 
 
 def test_falling_loses_the_bag_and_sits_you_out():
@@ -599,6 +616,212 @@ def test_if_everyone_falls_the_monsters_recover():
     assert any("Everyone in the fight has fallen" in line for line in lines_of(d))
 
 
+# --- runs: the map, the crossroads, the candle ------------------------------------
+
+def test_every_run_draws_a_new_map_that_holds_together():
+    shapes = set()
+    for seed in range(40):
+        d, _ = make(seed)
+        nodes = d.exp.nodes
+        shapes.add(tuple(sorted((nid, n["kind"]) for nid, n in nodes.items())))
+        for nid, n in nodes.items():
+            f = CONTENT.floors[n["floor"]]
+            ins = [o for o, m in nodes.items() if nid in m["links"]]
+            assert n["layer"] == 0 or ins, f"{nid} can't be reached"
+            last = n["layer"] == d.floor_steps(n["floor"]) - 1
+            assert bool(n["links"]) != last, f"{nid}: only a floor's last room is a dead end"
+            for a in n["links"]:
+                for m in nodes.values():
+                    if m["floor"] == n["floor"] and m["layer"] == n["layer"]:
+                        for b in m["links"]:
+                            sa, so = n["slot"], m["slot"]
+                            ta, tb = nodes[a]["slot"], nodes[b]["slot"]
+                            assert not ((sa < so and ta > tb) or (sa > so and ta < tb)), "paths cross"
+            if n["kind"] == "boss":
+                assert n["floor"] == CONTENT.last_floor and f.bosses
+        boss = [nid for nid, n in nodes.items() if n["kind"] == "boss"]
+        assert len(boss) == 1 and d.exp.boss in CONTENT.floors[CONTENT.last_floor].bosses
+    assert len(shapes) > 30, "maps vary from run to run"
+
+
+def test_a_floor_opens_on_a_fork_and_the_vote_picks_the_door():
+    store = ex.MemoryStore()
+    d = ex.Dungeon(CONTENT, store, random.Random(5))
+    d.start_expedition(T0)
+    assert d.exp.phase == "crossroads" and len(d.exp.choices) == 2
+    a, b = sorted(d.exp.choices, key=lambda c: d.exp.nodes[c]["slot"])
+    for uid in (1, 2, 3):
+        add_player(d, uid)
+    labels = [label for _, _, label in d.order_choices(store.get_player(1))]
+    assert labels[0].startswith("Take the upper path") and labels[1].startswith("Take the lower path")
+    assert not d.set_order(1, "p1", "guard", T0 + 60).ok, "only votes (and bandages) at a fork"
+    move(d, 1, f"go:{b}", now=T0 + 60)
+    move(d, 2, f"go:{b}", now=T0 + 60)
+    move(d, 3, f"go:{a}", now=T0 + 60)
+    assert d.votes() == {a: ["p3"], b: ["p1", "p2"]}
+    assert "voting for the lower path" in d.order_label(f"go:{b}")
+    next_round(d)
+    assert d.exp.phase == "room" and d.exp.room.node == b and d.exp.trail == [b]
+    assert d.exp.nodes[a]["state"] == "passed" and d.exp.nodes[b]["state"] == "here"
+    text = "\n".join(lines_of(d))
+    assert "The party takes the lower path" in text and "2 for lower" in text
+
+
+def test_nobody_voting_lets_the_lights_choose():
+    store = ex.MemoryStore()
+    d = ex.Dungeon(CONTENT, store, random.Random(6))
+    d.start_expedition(T0)
+    add_player(d, 1)
+    move(d, 1, "heal:1", now=T0 + 60)
+    next_round(d)
+    assert d.exp.phase == "room" and d.exp.room.node in d.exp.nodes
+    assert any("Nobody chose" in line for line in lines_of(d))
+
+
+def test_hidden_rooms_show_as_unknown_until_you_walk_in():
+    d, _ = make(7)
+    nid = next(n for n, node in d.exp.nodes.items() if node["layer"] > 0)
+    d.exp.nodes[nid]["hidden"] = True
+    assert d.node_kind(nid) == "hidden" and d.node_kind(nid, shown=False) != "hidden"
+    d._enter(nid)
+    assert d.node_kind(nid) == d.exp.nodes[nid]["kind"]
+
+
+def test_the_candle_burns_down_with_every_fall_and_the_run_can_fail():
+    d, store = make(30)
+    add_player(d, 1)
+    add_player(d, 2)
+    sturdy(d)
+    move(d, 1)
+    move(d, 2)
+    p = store.get_player(2)
+    p.add_item(ch.Item(id=0, base="jingle-bell", location="bag"))
+    store.save_player(p)
+    start = d.exp.candle
+    for _ in range(12):
+        if 1 not in d.exp.members:
+            break
+        set_hp(store, 1, 1)
+        set_hp(store, 2, 999)
+        next_round(d)
+    assert d.exp.candle == start - 1 and d.exp.falls == {"p1": 1}
+    d.exp.candle = 1
+    for _ in range(12):
+        if not d.exp.active:
+            break
+        set_hp(store, 2, 1)
+        next_round(d)
+    assert d.exp.status == "failed" and d.exp.candle == 0
+    p = store.get_player(2)
+    assert not p.in_expedition and not [i for i in p.items if i.base == "jingle-bell"]
+    assert any("The candle goes out" in line for line in lines_of(d))
+    assert any("failed" in n for n in d.notices)
+    assert d.tick(d.exp.next_at) and d.exp.number == 2 and d.exp.active
+    assert d.exp.candle == d.exp.candle_max and store.get_player(2).level >= 1
+
+
+def test_a_hearth_heals_relights_and_moves_on():
+    store = ex.MemoryStore()
+    d = ex.Dungeon(CONTENT, store, random.Random(8))
+    d.start_expedition(T0)
+    add_player(d, 1)
+    move(d, 1, f"go:{d.exp.choices[0]}", now=T0 + 60)
+    nid = d.exp.choices[0]
+    d.exp.nodes[nid]["kind"] = "hearth"
+    set_hp(store, 1, 1)
+    p = store.get_player(1)
+    p.effects = {"blind": 2}
+    store.save_player(p)
+    d.exp.candle = 3
+    next_round(d)
+    p = store.get_player(1)
+    assert p.hp > 1 and not p.effects and d.exp.candle == 3 + ex.HEARTH_RELIGHT
+    assert d.exp.nodes[nid]["state"] == "cleared" and d.exp.room.node != nid or d.exp.phase == "crossroads"
+
+
+def test_odd_finds_take_one_poke_and_do_something():
+    outcomes = set()
+    for seed in range(60):
+        d, store = make(200 + seed)
+        add_player(d, 1)
+        for p in d.exp.room.problems:
+            p.resolved = True
+        d.exp.room.problems.append(ex.Problem(pid=50, kind="odd", ref="strange-punch-bowl",
+                                              name="Strange Punch Bowl", emoji="🥣", size=1))
+        labels = [label for _, _, label in d.order_choices(store.get_player(1))]
+        assert "Investigate the Strange Punch Bowl" in labels
+        set_hp(store, 1, 99)
+        move(d, 1, "investigate:50")
+        next_round(d)
+        text = "\n".join(lines_of(d))
+        assert "investigates" in text or "reaches into" in text
+        for key in ("unique", "learns something", "candle takes", "everyone heals", "bursts", "It was bait",
+                    "find"):
+            if key in text:
+                outcomes.add(key)
+    assert len(outcomes) >= 5, outcomes
+
+
+def test_uniques_are_found_once_each_and_have_powers():
+    p = ch.new_player(CONTENT, 1, "p", "workshop-hammer", T0)
+    rng = random.Random(1)
+    uniques = [i for i in CONTENT.items.values() if i.unique]
+    assert len(uniques) >= 5
+    for _ in uniques:
+        item = ch.roll_unique(CONTENT, p, 1, rng)
+        assert item.rarity == "unique"
+        p.add_item(item)
+    assert ch.roll_unique(CONTENT, p, 1, rng) is None, "no duplicates"
+    assert "🟣" in ch.item_label(CONTENT, p.items[-1])
+    broom = next(i for i in p.items if i.base == "befana-broom")
+    ch.equip(CONTENT, p, broom)
+    assert ch.has_power(CONTENT, p, "sure-hands")
+
+
+def test_run_twists_change_the_numbers():
+    d, store = make(31)
+    p = add_player(d, 1)
+    teddy = only_monster(d, "feral-teddy")
+    d.exp.twists = []
+    base = d.hit_chance(p, d.stats(p), teddy)
+    d.exp.twists = ["power-cut"]
+    assert d.hit_chance(p, d.stats(p), teddy) == base - 10
+    p.add_item(ch.Item(id=0, base="candle-stub-lantern", location="offhand"))
+    assert d.hit_chance(p, d.stats(p), teddy) == base, "a lantern lights the way"
+    d.exp.twists = ["short-wick", "sugar-rush"]
+    assert d.twist("coins") == 2 and d.twist("candle") == -4 and d.twist("loot") == 1.5
+
+
+def test_monster_twists_and_elites():
+    d, store = make(32)
+    sure_hits(d)
+    add_player(d, 1)
+    elite = d._new_room(2, 2, kind="elite")
+    monsters = [p for p in elite.problems if p.kind == "monster"]
+    assert len(monsters) == 1 and monsters[0].twist in ex.MONSTER_TWISTS
+    assert monsters[0].name.startswith(ex.TWIST_NAMES[monsters[0].twist])
+    teddy = only_monster(d, "feral-teddy")
+    teddy.twist, teddy.done = "regenerating", 30
+    move(d, 1, "guard")
+    set_hp(store, 1, 99)
+    next_round(d)
+    assert teddy.done < 30 and any("knits itself" in line for line in lines_of(d))
+    gilded = only_monster(d, "feral-teddy")
+    gilded.twist = "gilded"
+    assert d.material(gilded).id == "gold"
+
+
+def test_old_expeditions_without_a_map_start_a_fresh_run():
+    d, store = make(33)
+    add_player(d, 1)
+    move(d, 1)
+    d.exp.nodes = {}
+    assert d.tick(T0 + 60)
+    assert d.exp.number == 2 and d.exp.nodes and d.exp.active
+    assert not store.get_player(1).in_expedition
+    assert "redrawn" in d.exp.between[0]
+
+
 # --- endings --------------------------------------------------------------------
 
 def test_victory_then_a_short_countdown_to_the_next_expedition():
@@ -642,7 +865,8 @@ def simulate(players, days, seed, attendance=0.35):
     starters = [s.id for s in CONTENT.starters()]
     for uid in range(1, players + 1):
         add_player(d, uid, rng.choice(starters))
-    stats = {"rounds": 0, "falls": 0, "victories": 0, "rooms": 0, "floors": 0, "idle": 0, "acted": 0}
+    stats = {"rounds": 0, "falls": 0, "victories": 0, "rooms": 0, "floors": 0, "idle": 0, "acted": 0,
+             "failed": 0, "runs": 1, "uniques": 0}
     end = T0 + days * 24 * HOUR
     while True:
         t = d.exp.next_round_at if d.exp.active else d.exp.next_at
@@ -677,7 +901,9 @@ def simulate(players, days, seed, attendance=0.35):
                 else:
                     choices = [m for m, _, _ in d.order_choices(p) if m != "guard"]
                     monsters = [m for m in choices if m.startswith("attack")]
-                    order = monsters[0] if monsters else (choices[0] if choices else None)
+                    doors = [m for m in choices if m.startswith("go:")]
+                    order = (rng.choice(doors) if doors else monsters[0] if monsters
+                             else (choices[0] if choices else None))
                 if order:
                     d.set_order(uid, f"p{uid}", order, t - 60)
         before = d.exp.number
@@ -690,8 +916,13 @@ def simulate(players, days, seed, attendance=0.35):
             stats["floors"] += text.count("is done!**")
             stats["idle"] += text.count("stands around")
             stats["acted"] += text.count("⚔️ **") + text.count("🩹 **")
-        if d.exp.status == "victory" or d.exp.number != before:
-            stats["victories"] += 1 if d.exp.status == "victory" else 0
+            stats["failed"] += text.count("The candle goes out")
+            stats["uniques"] += text.count("finds a unique")
+        if d.exp.number != before:
+            stats["runs"] += 1
+        if d.exp.status == "victory" and not stats.get(f"won{d.exp.number}"):
+            stats[f"won{d.exp.number}"] = True
+            stats["victories"] += 1
     stats["deepest"] = max(store.get_player(u).deepest_floor for u in range(1, players + 1))
     stats["level"] = max(store.get_player(u).level for u in range(1, players + 1))
     return stats
