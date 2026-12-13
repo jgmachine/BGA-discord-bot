@@ -1,8 +1,10 @@
 # Base items. Drops roll a rarity and random bonuses on top (affixes.yaml).
 # slot: weapon | offhand | armor | trinket | consumable
-# Weapon families: dagger (strikes twice, Agility), hammer (stuns, Might),
-#   whip (splashes a second target, Agility), spear (+30% vs unhurt foes, Might),
-#   tome (spells, Wits).
+# Weapon families and their damage type (a weapon can override it with dtype):
+#   dagger: slash, strikes twice, Agility      hammer: crush, can daze, Might
+#   whip: slash, splashes a second foe, Agility spear: pierce, +30% vs unhurt foes, Might
+#   tome: flame, spells, Wits
+# Slashing hits can make foes bleed, flame can set them burning.
 # Off-hand families: shield (Guard action), lantern (better at traps), flask (Patch Up action).
 # mods keys: might agility wits vitality damage armor hp crit dodge heal coins xp loot warmth stun bag
 # aura: bonuses for everyone in the expedition (the strongest of each applies; no stacking).
@@ -100,11 +102,12 @@ garland-chain:
   slot: weapon
   family: whip
   damage: [3, 5]
+  dtype: flame
   mods: {agility: 1}
   value: 14
   weight: 4
   floors: [2, 3]
-  flavor: A string of bulbs that still lights up on impact.
+  flavor: A string of bulbs that still lights up on impact. Burns instead of slashing.
 
 peppermint-pole:
   name: Peppermint Pole
@@ -188,7 +191,7 @@ wrapping-board:
   slot: offhand
   family: shield
   block: 0.35
-  mods: {armor: 1, hp: 4}
+  mods: {armor: 1, hp: 2}
   value: 7
   weight: 6
   floors: [1, 2, 3]
@@ -219,7 +222,7 @@ candle-stub-lantern:
   name: Candle-Stub Lantern
   slot: offhand
   family: lantern
-  mods: {wits: 1, hp: 4}
+  mods: {wits: 1, hp: 2}
   value: 8
   weight: 5
   floors: [1, 2, 3]
@@ -238,7 +241,7 @@ thermos-of-cocoa:
   name: Thermos of Cocoa
   slot: offhand
   family: flask
-  mods: {heal: 2, hp: 4}
+  mods: {heal: 2, hp: 2}
   value: 10
   weight: 5
   floors: [1, 2, 3]
@@ -277,7 +280,7 @@ ugly-sweater:
 wool-long-johns:
   name: Wool Long Johns
   slot: armor
-  mods: {armor: 1, hp: 6}
+  mods: {armor: 1, hp: 3}
   value: 7
   weight: 6
   floors: [1, 2, 3]
@@ -396,7 +399,7 @@ tiny-snow-globe:
 candy-button:
   name: Candy Button
   slot: trinket
-  mods: {hp: 5}
+  mods: {hp: 2}
   value: 4
   weight: 7
   floors: [1, 2, 3]
@@ -443,7 +446,7 @@ eggnog:
   name: Eggnog
   slot: consumable
   effect: heal
-  amount: 15
+  amount: 6
   value: 3
   weight: 10
   floors: [1, 2, 3]
@@ -453,7 +456,7 @@ peppermint-bark:
   name: Peppermint Bark
   slot: consumable
   effect: heal
-  amount: 8
+  amount: 3
   value: 2
   weight: 8
   floors: [1, 2, 3]
@@ -463,7 +466,7 @@ hot-cocoa:
   name: Hot Cocoa
   slot: consumable
   effect: heal
-  amount: 22
+  amount: 9
   value: 4
   weight: 7
   floors: [1, 2, 3]
@@ -473,7 +476,7 @@ fruitcake:
   name: Fruitcake
   slot: consumable
   effect: throw
-  amount: 18
+  amount: 6
   value: 3
   weight: 5
   floors: [1, 2, 3]

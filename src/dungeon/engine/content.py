@@ -10,6 +10,8 @@ ART_DIR = Path(__file__).resolve().parent.parent / "art"
 SLOTS = ("weapon", "offhand", "armor", "trinket", "consumable")
 EQUIP_SLOTS = ("weapon", "offhand", "armor", "trinket1", "trinket2")
 FAMILIES = {"dagger", "hammer", "whip", "spear", "tome", "shield", "lantern", "flask"}
+DAMAGE_TYPES = ("slash", "pierce", "crush", "flame")
+EFFECTS = ("bleed", "daze", "blind", "tangle")
 MOD_KEYS = {"might", "agility", "wits", "vitality", "damage", "armor", "hp", "crit", "dodge",
             "heal", "coins", "xp", "loot", "warmth", "stun", "bag"}
 
@@ -29,6 +31,17 @@ class MonsterDef:
     art: str
     flavor: str
     boss: bool = False
+    material: str = None     # materials.yaml: what it's weak to and resists
+    evasion: int = 0         # % off everyone's chance to hit it
+    inflicts: dict = field(default_factory=dict)  # effect -> % chance per hit
+
+
+@dataclass(frozen=True)
+class MaterialDef:
+    id: str
+    name: str
+    weak: str = None
+    resist: str = None
 
 
 @dataclass(frozen=True)
@@ -58,6 +71,7 @@ class ItemDef:
     flavor: str
     family: str = None
     damage: tuple = None
+    dtype: str = None   # damage type, when it isn't the family's usual one
     mods: dict = field(default_factory=dict)
     aura: dict = field(default_factory=dict)  # bonuses for the whole party
     block: float = 0.0
@@ -90,6 +104,7 @@ class FloorDef:
     zone: str
     rooms: int
     level: int = 1   # the level this floor is meant for (veterans earn less far above it)
+    party: int = 1   # the fewest adventurers it's built for
     boss: str = None
     boss_room: str = None
 
@@ -104,6 +119,7 @@ class Content:
     rooms: dict    # room id -> RoomDef (normal and boss rooms)
     floors: dict   # number -> FloorDef
     town: dict
+    materials: dict = field(default_factory=dict)  # id -> MaterialDef
 
     @property
     def last_floor(self):
@@ -128,9 +144,11 @@ def _load(name, base):
 
 def load_content(base=CONTENT_DIR):
     monsters = {
-        mid: MonsterDef(id=mid, floors=tuple(m.pop("floors")), damage=tuple(m.pop("damage")), **m)
+        mid: MonsterDef(id=mid, floors=tuple(m.pop("floors")), damage=tuple(m.pop("damage")),
+                        inflicts=dict(m.pop("inflicts", None) or {}), **m)
         for mid, m in _load("monsters.yaml", base).items()
     }
+    materials = {mid: MaterialDef(id=mid, **m) for mid, m in _load("materials.yaml", base).items()}
     obstacles = {}
     for oid, o in _load("obstacles.yaml", base).items():
         o["floors"] = tuple(o["floors"])
@@ -159,7 +177,7 @@ def load_content(base=CONTENT_DIR):
             rooms[rid] = RoomDef(id=rid, zone=zid, **r)
     floors = {int(n): FloorDef(number=int(n), **f) for n, f in world["floors"].items()}
     return Content(monsters=monsters, obstacles=obstacles, items=items, affixes=affixes,
-                   zones=zones, rooms=rooms, floors=floors, town=world["town"])
+                   zones=zones, rooms=rooms, floors=floors, town=world["town"], materials=materials)
 
 
 def validate(content):
@@ -170,6 +188,13 @@ def validate(content):
             problems.append(f"monster {m.id}: floors {m.floors} not all defined")
         if m.damage[0] > m.damage[1] or m.hp <= 0:
             problems.append(f"monster {m.id}: bad hp/damage")
+        if m.material not in content.materials:
+            problems.append(f"monster {m.id}: unknown material {m.material}")
+        if not set(m.inflicts) <= set(EFFECTS):
+            problems.append(f"monster {m.id}: unknown effects {set(m.inflicts) - set(EFFECTS)}")
+    for mat in content.materials.values():
+        if not {mat.weak, mat.resist} <= set(DAMAGE_TYPES) or mat.weak == mat.resist:
+            problems.append(f"material {mat.id}: bad weak/resist")
     for o in content.obstacles.values():
         if o.kind not in ("lock", "trap", "hazard"):
             problems.append(f"obstacle {o.id}: unknown kind {o.kind}")
@@ -180,6 +205,8 @@ def validate(content):
             problems.append(f"item {i.id}: unknown slot {i.slot}")
         if i.slot == "weapon" and (i.family not in FAMILIES or not i.damage):
             problems.append(f"item {i.id}: weapons need a family and damage")
+        if i.dtype and i.dtype not in DAMAGE_TYPES:
+            problems.append(f"item {i.id}: unknown damage type {i.dtype}")
         if i.slot == "offhand" and i.family not in ("shield", "lantern", "flask"):
             problems.append(f"item {i.id}: off-hands need a shield/lantern/flask family")
         if i.slot == "consumable" and i.effect not in ("heal", "warmth", "throw"):

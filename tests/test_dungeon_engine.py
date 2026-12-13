@@ -47,6 +47,23 @@ def sturdy(d):
         p.size = 10_000
 
 
+def sure_hits(d):
+    """Every swing lands (to test what happens after the roll)."""
+    d.hit_chance = lambda *a, **k: 100
+    return d
+
+
+def only_monster(d, ref, size=10_000):
+    """Make the room a single monster of this kind."""
+    mdef = CONTENT.monsters[ref]
+    for p in d.exp.room.problems:
+        p.resolved = True
+    pid = max(p.pid for p in d.exp.room.problems) + 1
+    d.exp.room.problems.append(ex.Problem(pid=pid, kind="monster", ref=ref, name=mdef.name,
+                                          emoji=mdef.emoji, size=size))
+    return d.problem(pid)
+
+
 def next_round(d):
     assert d.tick(d.exp.next_round_at)
 
@@ -175,6 +192,7 @@ def test_empty_rounds_post_nothing():
 
 def test_a_move_on_something_already_dealt_with_still_fights():
     d, store = make(4)
+    sure_hits(d)
     add_player(d, 1)
     add_player(d, 2)
     sturdy(d)
@@ -196,7 +214,7 @@ def test_anyone_can_bandage_a_teammate_and_a_flask_heals_more():
     sturdy(d)
     move(d, 1)
     move(d, 2)
-    set_hp(store, 2, 10)
+    set_hp(store, 2, 1)
     choices = [m for m, _, _ in d.help_choices(store.get_player(1))]
     assert "heal:2" in choices and "give:2" in choices
     move(d, 1, "heal:2")
@@ -207,7 +225,7 @@ def test_anyone_can_bandage_a_teammate_and_a_flask_heals_more():
     medic = store.get_player(1)
     medic.add_item(ch.Item(id=0, base="eggnog-flask", location="offhand"))
     store.save_player(medic)
-    set_hp(store, 2, 10)
+    set_hp(store, 2, 1)
     move(d, 1, "heal:2")
     next_round(d)
     flask = next(line for line in lines_of(d) if "patches up **p2**" in line)
@@ -259,6 +277,7 @@ def test_anyone_can_guard_and_a_shield_soaks_more_but_never_kills_its_owner():
 
 def test_clearing_a_room_pays_everyone_who_helped_and_opens_the_next():
     d, store = make(7)
+    sure_hits(d)
     add_player(d, 1)
     add_player(d, 2)
     for p in d.exp.room.problems:
@@ -288,6 +307,7 @@ def test_clearing_a_room_pays_everyone_who_helped_and_opens_the_next():
 
 def test_finishing_a_floor_carries_everyone_home_with_their_loot():
     d, store = make(9)
+    sure_hits(d)
     add_player(d, 1)
     move(d, 1)
     f = CONTENT.floors[1]
@@ -382,11 +402,11 @@ def test_drinks_and_fruitcake_are_instant():
     sturdy(d)
     move(d, 1)
     p = store.get_player(1)
-    p.hp = 10
+    p.hp = 2
     p.add_item(ch.Item(id=0, base="fruitcake", location="bag"))
     store.save_player(p)
     nog = next(i for i in p.bag() if i.base == "eggnog")
-    assert d.use_item(1, nog.id, T0 + 100).ok and store.get_player(1).hp == 25
+    assert d.use_item(1, nog.id, T0 + 100).ok and store.get_player(1).hp == 2 + CONTENT.items["eggnog"].amount
     cake = next(i for i in store.get_player(1).bag() if i.base == "fruitcake")
     assert d.use_item(1, cake.id, T0 + 110).ok
     assert any("fruitcake" in line for line in d.exp.between)
@@ -400,10 +420,190 @@ def test_equip_swaps_back_to_where_it_came_from():
     assert any(i.base == "candy-cane-shiv" and i.location == "bag" for i in p.items)
 
 
+# --- combat that feels real ---------------------------------------------------------
+
+def test_new_adventurers_start_small_and_level_fast():
+    p = ch.new_player(CONTENT, 1, "p", "workshop-hammer", T0)
+    assert ch.stats(CONTENT, p)["max_hp"] == 10 and p.hp == 10
+    assert ch.grant_xp(p, ch.xp_to_next(1)) == 1 and p.level == 2 and p.points == ch.POINTS_PER_LEVEL
+    ch.spend_point(p, "vitality")
+    assert ch.stats(CONTENT, p)["max_hp"] == 10 + ch.HP_PER_LEVEL + ch.HP_PER_VITALITY
+
+
+def test_acting_earns_xp_and_level_ups_are_announced():
+    d, store = make(20)
+    add_player(d, 1)
+    sturdy(d)
+    for _ in range(12):
+        set_hp(store, 1, 99)
+        move(d, 1)
+        next_round(d)
+        if store.get_player(1).level > 1:
+            break
+    assert store.get_player(1).level == 2
+    assert any("reaches **level 2**" in line for line in lines_of(d))
+
+
+def test_swings_can_miss():
+    d, store = make(21)
+    add_player(d, 1)
+    sturdy(d)
+    d.hit_chance = lambda *a, **k: 0
+    move(d, 1)
+    next_round(d)
+    assert all(p.done == 0 for p in d.exp.room.problems)
+    assert any("and misses" in line for line in lines_of(d))
+
+
+def test_aim_depends_on_your_weapon_stat_the_foe_and_paint_in_your_eyes():
+    d, store = make(22)
+    p = add_player(d, 1)
+    s = d.stats(p)
+    teddy, mice = only_monster(d, "feral-teddy"), only_monster(d, "clockwork-mice")
+    assert d.hit_chance(p, s, teddy) == ch.BASE_ACCURACY
+    assert d.hit_chance(p, s, mice) < d.hit_chance(p, s, teddy), "nimble foes are harder to hit"
+    p.might += 3
+    assert d.hit_chance(p, d.stats(p), teddy) > ch.BASE_ACCURACY
+    p.effects["blind"] = 2
+    assert d.hit_chance(p, d.stats(p), teddy) < ch.BASE_ACCURACY
+
+
+def test_weak_spots_double_damage_and_everyone_learns_them_for_good():
+    d, store = make(23)
+    sure_hits(d)
+    add_player(d, 1, "workshop-hammer")   # crushing
+    add_player(d, 2, "candy-cane-shiv")   # slashing
+    soldier = only_monster(d, "wind-up-soldier")  # tin: weak to crush, resists slash
+    assert d.known_verdict(soldier, "crush") is None
+    hammer = [m for m, _, label in d.order_choices(store.get_player(1)) if "weak" in label]
+    assert not hammer, "nobody knows yet"
+    move(d, 1, f"attack:{soldier.pid}")
+    move(d, 2, f"attack:{soldier.pid}")
+    next_round(d)
+    lines = lines_of(d)
+    assert any("weak spot" in line for line in lines) and any("Discovery" in line for line in lines)
+    assert d.known_verdict(soldier, "crush") == "weak" and d.known_verdict(soldier, "slash") == "resist"
+    labels = [label for _, _, label in d.order_choices(store.get_player(1))]
+    assert any("🔨 weak: 2×" in label for label in labels)
+    d._end("abandoned", T0 + 5 * HOUR)
+    d.start_expedition(T0 + 6 * HOUR)
+    assert d.exp.known["tin"] == {"crush": "weak", "slash": "resist"}, "learned for good"
+
+
+def test_weakness_and_resistance_change_the_damage():
+    results = {}
+    for starter in ("workshop-hammer", "candy-cane-shiv"):
+        total = 0
+        for seed in range(30):
+            d, store = make(100 + seed)
+            sure_hits(d)
+            add_player(d, 1, starter)
+            soldier = only_monster(d, "wind-up-soldier")
+            move(d, 1, f"attack:{soldier.pid}")
+            next_round(d)
+            total += soldier.done
+        results[starter] = total
+    assert results["workshop-hammer"] > 2.5 * results["candy-cane-shiv"], results
+
+
+def test_hits_leave_marks_that_tick():
+    d, store = make(24)
+    sure_hits(d)
+    add_player(d, 1, "candy-cane-shiv")
+    teddy = only_monster(d, "feral-teddy")
+    teddy.effects["bleed"] = 2
+    set_hp(store, 1, 99)
+    move(d, 1, "guard")
+    next_round(d)
+    assert teddy.done >= 1 and teddy.effects.get("bleed") == 1
+    assert any("bleeds" in line for line in lines_of(d))
+
+
+def test_a_dazed_adventurer_loses_their_next_move_and_a_bandage_stops_bleeding():
+    d, store = make(25)
+    add_player(d, 1)
+    add_player(d, 2)
+    sturdy(d)
+    move(d, 1)
+    move(d, 2)
+    p = store.get_player(1)
+    p.effects = {"daze": 1}
+    store.save_player(p)
+    q = store.get_player(2)
+    q.effects, q.hp = {"bleed": 2}, 3
+    store.save_player(q)
+    move(d, 1)
+    move(d, 2, "heal:2")
+    next_round(d)
+    lines = lines_of(d)
+    assert any("**p1** is still seeing stars" in line for line in lines)
+    assert any("no longer bleeding" in line for line in lines)
+    assert "daze" not in store.get_player(1).effects and "bleed" not in store.get_player(2).effects
+
+
+def test_monsters_leave_marks_on_people():
+    d, store = make(26)
+    add_player(d, 1)
+    only_monster(d, "paint-imp")
+    seen = False
+    for _ in range(40):
+        set_hp(store, 1, 99)
+        move(d, 1, "guard")
+        next_round(d)
+        if any("blinded!" in line for line in lines_of(d)):
+            seen = True
+            assert store.get_player(1).effects.get("blind") == ex.EFFECT_ROUNDS["blind"], "starts next round"
+            break
+    assert seen
+
+
+def test_rooms_are_built_for_the_floors_party_and_grow_with_more():
+    d, store = make(27)
+    need = CONTENT.floors[1].party
+    assert need >= 2 and d.exp.room.sized_for == need
+    sizes = [p.size for p in d.exp.room.problems]
+    for uid in range(1, need + 1):
+        add_player(d, uid)
+        move(d, uid)
+    assert [p.size for p in d.exp.room.problems] == sizes, "up to the floor's party, nothing changes"
+    add_player(d, 9)
+    move(d, 9)
+    assert all(p.size > s for p, s in zip(d.exp.room.problems, sizes))
+
+
+def test_bigger_parties_draw_more_blows():
+    d, store = make(28)
+    only_monster(d, "feral-teddy")
+    for uid in range(1, ex.STRIKES_PER + 2):
+        add_player(d, uid)
+        move(d, uid, "guard")
+        set_hp(store, uid, 99)
+    next_round(d)
+    blows = [line for line in lines_of(d) if line.startswith("🧸 Feral Teddy")]
+    assert len(blows) == 2
+
+
+def test_if_everyone_falls_the_monsters_recover():
+    d, store = make(29)
+    add_player(d, 1)
+    sturdy(d)
+    teddy = only_monster(d, "feral-teddy")
+    teddy.done = 50
+    move(d, 1, "guard")
+    for _ in range(40):
+        if 1 not in d.exp.members:
+            break
+        set_hp(store, 1, 1)
+        next_round(d)
+    assert 1 not in d.exp.members and teddy.done == 0
+    assert any("Everyone in the fight has fallen" in line for line in lines_of(d))
+
+
 # --- endings --------------------------------------------------------------------
 
 def test_victory_then_a_short_countdown_to_the_next_expedition():
     d, store = make(13)
+    sure_hits(d)
     add_player(d, 1)
     move(d, 1)
     d.exp.room = d._new_room(3, 5, boss=True)

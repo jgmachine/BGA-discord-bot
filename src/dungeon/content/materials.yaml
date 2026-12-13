@@ -1,0 +1,13 @@
+# What monsters are made of. Hits of the type they're weak to do double damage;
+# hits of the type they resist do half. Damage types: slash, pierce, crush, flame.
+# Nobody knows a material's weakness until someone lands that kind of hit; then the
+# board shows it for everyone, from then on.
+
+tin: {name: tin, weak: crush, resist: slash}
+gingerbread: {name: gingerbread, weak: slash, resist: pierce}
+plush: {name: plush, weak: flame, resist: crush}
+paint: {name: wet paint, weak: pierce, resist: crush}
+tinsel: {name: tinsel, weak: slash, resist: flame}
+wood: {name: wood, weak: flame, resist: slash}
+strings: {name: puppet strings, weak: slash, resist: crush}
+porcelain: {name: porcelain, weak: crush, resist: slash}

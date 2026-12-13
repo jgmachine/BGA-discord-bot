@@ -4,6 +4,7 @@ import discord
 
 from .engine import characters as ch
 from .engine.content import ART_DIR
+from .engine.expedition import EFFECT_ICONS, EFFECT_WORDS
 
 ZONE_COLORS = {"toy-workshop": 0xB3261E}
 STATUS_TITLES = {
@@ -39,6 +40,17 @@ MAX_PARTY_LINES = 12
 TEXT_LIMIT = 3900   # Discord allows 4000 characters across a V2 message; keep a margin
 
 
+def weakness_text(d, p):
+    """'tin · weak to 🔨 · resists ❔': what the server has found out about a monster."""
+    mat = d.material(p)
+    if mat is None:
+        return ""
+    known = d.exp.known.get(mat.id, {})
+    weak = next((ch.DAMAGE_TYPES[t][0] for t, v in known.items() if v == "weak"), "❔")
+    resist = next((ch.DAMAGE_TYPES[t][0] for t, v in known.items() if v == "resist"), "❔")
+    return f"*{mat.name}* · weak to {weak} · resists {resist}"
+
+
 def problem_text(d, p):
     need = d.need(p)
     if p.kind == "monster":
@@ -46,8 +58,10 @@ def problem_text(d, p):
             return f"~~{p.emoji} {p.name}~~ 💥 destroyed"
         left = max(0, need - p.done)
         tag = " · **BOSS**" if p.boss else ""
-        stun = " · 😵 dazed" if p.stunned else ""
-        return f"{p.emoji} **{p.name}**{tag}{stun}\n`{bar(left, need, 10)}` {left}/{need}"
+        marks = (["😵 dazed"] if p.stunned else []) + [f"{EFFECT_ICONS[e]} {EFFECT_WORDS[e]}" for e in p.effects]
+        marks = (" · " + " · ".join(marks)) if marks else ""
+        return (f"{p.emoji} **{p.name}**{tag}{marks}\n-# {weakness_text(d, p)}\n"
+                f"`{bar(left, need, 10)}` {left}/{need}")
     if p.resolved:
         outcome = {"lock": "opened", "trap": "disarmed"}.get(p.kind, "went off!" if p.failed else "wrangled")
         return f"~~{p.emoji} {p.name}~~ {outcome}"
@@ -119,8 +133,9 @@ def _room_layout(d, now, attached, party_lines, between_lines):
 
     nxt = int(exp.next_round_at)
     ready = sum(1 for uid in exp.members if d.order_of(uid))
-    who = (f" · **{ready} of {len(exp.members)}** ready" if exp.members else " · nobody's in the fight yet")
-    box.add_item(discord.ui.TextDisplay(f"⏳ **Round {exp.round_no + 1}** <t:{nxt}:R> *(<t:{nxt}:t>)*{who}"))
+    who = (f"**{ready} of {len(exp.members)}** ready" if exp.members else "nobody's in the fight yet")
+    box.add_item(discord.ui.TextDisplay(f"### ⏳ Next round <t:{nxt}:R>\n"
+                                        f"-# Round {exp.round_no + 1} at <t:{nxt}:t> · {who}"))
     box.add_item(discord.ui.Separator())
     for chunk in _chunks([problem_text(d, p) for p in exp.room.problems], 1200):
         box.add_item(discord.ui.TextDisplay(chunk))
@@ -151,20 +166,24 @@ def party_text(d, now, max_lines=MAX_PARTY_LINES):
     exp = d.exp
     party = d.members()
     lines = []
+    need = d.party_needed()
     if party:
         lines.append(f"**In the fight ({len(party)})** · in until floor {exp.room.floor} is done")
         for p in party[:max_lines]:
             s = d.stats(p)
             order = d.order_of(p.user_id)
             mark = "✅" if order else "💤"
-            hurt = " 🩸" if p.hp <= s["max_hp"] * 0.4 else ""
-            lines.append(f"{mark} **{p.name}** · Lv{p.level} · {max(0, p.hp)}/{s['max_hp']} HP{hurt} · "
-                         f"{d.order_label(order)}")
+            marks = "".join(f" {EFFECT_ICONS[e]}" for e in p.effects)
+            lines.append(f"{mark} **{p.name}** · Lv{p.level} · `{bar(max(0, p.hp), s['max_hp'], 5)}` "
+                         f"{max(0, p.hp)}/{s['max_hp']}{marks} · {d.order_label(order)}")
         if len(party) > max_lines:
             lines.append(f"-# …and {len(party) - max_lines} more")
     else:
         lines.append("**Nobody's in the fight.** Press **Pick your move** to join. You'll pick one move "
                      "each round, and once you're in, you're in until the floor is done.")
+    if len(party) < need:
+        lines.append(f"⚠️ Floor {exp.room.floor} is built for **{need}+** adventurers. "
+                     f"{len(party)} {'is' if len(party) == 1 else 'are'} in: bring friends!")
     resting = []
     for key in exp.last_seen:
         p = d.player(int(key))
@@ -222,9 +241,16 @@ def orders_panel(d, player, message, now):
     if active:
         nxt = int(exp.next_round_at)
         status.append(f"⏳ **Round {exp.round_no + 1}** <t:{nxt}:R> *(<t:{nxt}:t>)*")
+    icon, word = ch.DAMAGE_TYPES[s["dtype"]]
     if inside:
         status.append(f"❤️ **{max(0, player.hp)}/{s['max_hp']}** HP · 🎒 {len(bag)}/{s['bag']}"
                       + (f" · 🪙 {player.run_coins} carried" if player.run_coins else ""))
+        status.append(f"{icon} Your weapon does **{word}** damage · 🎯 {s['accuracy']}% to hit an easy target")
+        for e in player.effects:
+            status.append(f"{EFFECT_ICONS[e]} You're **{EFFECT_WORDS[e]}**"
+                          + {"daze": ": you'll lose your next move.", "bleed": ": −1 HP a round. A bandage stops it.",
+                             "blind": ": your aim is worse. A bandage wipes it off.",
+                             "tangle": ": worse aim and no dodging next round."}[e])
         if order:
             status.append(f"✅ **Your move:** {d.order_label(order)}. You can still change it.")
         else:
@@ -293,13 +319,18 @@ def character_embed(d, player, now, note=None):
         bonus = s[name] - base
         return f"{s[name]}" + (f" ({'+' if bonus > 0 else ''}{bonus})" if bonus else "")
 
-    embed.add_field(name="Stats", value=(f"💪 Might {stat('might')}\n🏃 Agility {stat('agility')}\n"
-                                         f"🧠 Wits {stat('wits')}\n❤️ Vitality {stat('vitality')}"))
+    embed.add_field(name="Stats", value=(f"💪 Might {stat('might')} · hammers, spears, hazards\n"
+                                         f"🏃 Agility {stat('agility')} · daggers, whips, dodging, traps\n"
+                                         f"🧠 Wits {stat('wits')} · spells, bandages, locks\n"
+                                         f"❤️ Vitality {stat('vitality')} · +{ch.HP_PER_VITALITY} HP each"),
+                    inline=False)
     lo, hi = s["damage"]
     hp = player.hp if inside else s["max_hp"]
-    embed.add_field(name="Combat", value=(f"❤️ {hp}/{s['max_hp']} HP\n⚔️ {lo}–{hi} +{s['damage_bonus']:.1f} "
-                                          f"({s['family'] or 'unarmed'})\n🛡️ {s['armor']} armor · "
-                                          f"🎯 {s['crit']}% crit · 💨 {s['dodge']}% dodge"))
+    icon, word = ch.DAMAGE_TYPES[s["dtype"]]
+    embed.add_field(name="Combat", value=(f"❤️ {hp}/{s['max_hp']} HP · 🛡️ {s['armor']} armor\n"
+                                          f"⚔️ {lo}–{hi} +{s['damage_bonus']:.1f} {icon} {word} "
+                                          f"({s['family'] or 'unarmed'})\n🎯 {s['accuracy']}% to hit · "
+                                          f"💥 {s['crit']}% crit · 💨 {s['dodge']}% dodge · 🩹 heals {round(s['heal'])}"))
     embed.add_field(name="Coins",
                     value=f"🪙 {player.coins} banked" + (f" · {player.run_coins} carried" if player.run_coins else ""))
     slots = {"weapon": "Weapon", "offhand": "Off-hand", "armor": "Armor",
@@ -355,10 +386,46 @@ def beta_announcement(content):
     return view, files
 
 
+def combat_announcement():
+    """The one-time post that combat has been rebuilt (beta)."""
+    view = discord.ui.LayoutView(timeout=None)
+    box = discord.ui.Container(accent_colour=0xB3261E)
+    box.add_item(discord.ui.TextDisplay(
+        "## ⚔️ Combat overhaul: the workshop fights back\n"
+        "The first version was too easy, so fights have been rebuilt to feel real and to need a party. "
+        "Everyone starts fresh once more (it's a beta!)."))
+    box.add_item(discord.ui.Separator())
+    box.add_item(discord.ui.TextDisplay(
+        "❤️ **Small numbers, real stakes.** You start with **10 HP**, so every hit shows. You level up fast "
+        "and spend 3 points a level: 💪 Might (hammers, spears, hazards), 🏃 Agility (daggers, whips, "
+        "dodging, traps), 🧠 Wits (spells, bandages, locks), ❤️ Vitality (HP).\n"
+        "🎯 **Not every swing lands.** You roll to hit, and so do they. Armor can turn a blow aside.\n"
+        "💡 **Find their weak spots.** Weapons do 🔪 slashing, 🪡 piercing, 🔨 crushing or 🔥 flame "
+        "damage, and every monster is made of something that's weak to one kind (double damage) and "
+        "tough against another (half). Nobody knows which until someone lands the right hit; then the "
+        "board marks it for everyone, for good.\n"
+        "😵 **Hits leave marks.** Hammers daze, blades open bleeding wounds, spells set things burning. "
+        "The monsters daze, cut, blind and tangle you right back. A bandage stops the bleeding.\n"
+        "👥 **You can't do this alone.** Floor 1 is built for **2+** adventurers, floor 2 for **3+**, "
+        "floor 3 for **4+**. If everyone in the fight falls, the monsters recover. Bring friends, and "
+        "bring different weapons.\n"
+        "⏳ **The countdown to the next round** now sits at the top of the board."))
+    box.add_item(discord.ui.Separator())
+    box.add_item(discord.ui.TextDisplay(
+        "-# 🧪 Still a **beta**: numbers will move as we see how real fights go. Say what feels off "
+        "right here in the channel."))
+    view.add_item(box)
+    return view
+
+
 def starter_embed(content):
     lines = ["Welcome to **The Workshop Below**. Something went wrong beneath the North Pole.",
-             "", "There are no classes: your gear and stats decide how you fight. Pick a starting weapon:", ""]
+             "", "There are no classes: your gear and stats decide how you fight. Monsters are weak to some "
+             "kinds of damage and shrug off others, so a party with a bit of everything does best. "
+             "Pick a starting weapon:", ""]
     for item in content.starters():
-        lines.append(f"**{item.name}** ({item.family}): {item.flavor}")
+        icon, word = ch.DAMAGE_TYPES[item.dtype or ch.FAMILY_TYPE[item.family]]
+        lines.append(f"**{item.name}** ({item.family}, {icon} {word}, {ch.FAMILY_STAT[item.family].title()}): "
+                     f"{item.flavor}")
     lines += ["", "You'll also get an Elf Apron and two Eggnogs. Good luck."]
     return discord.Embed(title="🕯️ A new adventurer", description="\n".join(lines), color=0xB3261E)
