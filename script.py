@@ -55,6 +55,7 @@ class BGABot:
         extensions = [
             "src.hosting_rotation",
             "src.bga_commands",
+            "src.bga_lfg",
             "src.counting.counting_game",
             "src.events",
             "src.community_cal.cog",

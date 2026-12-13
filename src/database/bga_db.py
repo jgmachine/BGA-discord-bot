@@ -4,6 +4,7 @@ from collections import namedtuple
 from .base import BaseDatabase
 
 Game = namedtuple("Game", ["id", "url", "name", "activePlayerId"])
+GameExtras = namedtuple("GameExtras", ["thread_id", "turn_since", "warned"])
 
 class BGADatabase(BaseDatabase):
     """BGA-specific database operations."""
@@ -30,6 +31,10 @@ class BGADatabase(BaseDatabase):
         if 'channel_enabled' not in columns:
             self._execute("ALTER TABLE user_data ADD COLUMN channel_enabled INTEGER DEFAULT 1")
             logging.info("[DATABASE] Added channel_enabled column")
+
+        if 'bga_username' not in columns:
+            self._execute("ALTER TABLE user_data ADD COLUMN bga_username TEXT")
+            logging.info("[DATABASE] Added bga_username column")
         
         # Create game_data table
         self._execute("""
@@ -38,6 +43,49 @@ class BGADatabase(BaseDatabase):
                 url TEXT,
                 game_name TEXT,
                 active_player_id INTEGER
+            )
+        """)
+
+        results = self._execute("PRAGMA table_info(game_data)")
+        game_columns = [row[1] for row in results] if results else []
+        # thread_id: the Discord thread for this game's pings.
+        # turn_since: unix time the current active players started their turn.
+        # warned: player ids already warned about their clock this turn.
+        for column, ddl in [
+            ("thread_id", "INTEGER"),
+            ("turn_since", "INTEGER"),
+            ("warned", "TEXT"),
+        ]:
+            if column not in game_columns:
+                self._execute(f"ALTER TABLE game_data ADD COLUMN {column} {ddl}")
+                logging.info(f"[DATABASE] Added game_data.{column} column")
+
+        # One row per player per finished game, for results and leaderboards.
+        self._execute("""
+            CREATE TABLE IF NOT EXISTS game_results (
+                table_id INTEGER NOT NULL,
+                game_name TEXT,
+                ended_at INTEGER,
+                bga_id TEXT NOT NULL,
+                player_name TEXT,
+                rank INTEGER,
+                score INTEGER,
+                elo_change INTEGER,
+                PRIMARY KEY (table_id, bga_id)
+            )
+        """)
+
+        # Looking-for-players posts and who joined them.
+        self._execute("""
+            CREATE TABLE IF NOT EXISTS lfg_posts (
+                message_id INTEGER PRIMARY KEY,
+                channel_id INTEGER NOT NULL,
+                host_id INTEGER NOT NULL,
+                game TEXT NOT NULL,
+                seats INTEGER NOT NULL,
+                note TEXT,
+                members TEXT NOT NULL,
+                closed INTEGER DEFAULT 0
             )
         """)
         
@@ -106,6 +154,29 @@ class BGADatabase(BaseDatabase):
         except sqlite3.IntegrityError:
             logging.warning(f"[DATABASE] User {discord_id} already exists.")
 
+    def link_user(self, discord_id, bga_id, bga_username):
+        """Link or re-link a Discord user to a BGA player id.
+
+        Raises sqlite3.IntegrityError if that BGA id is linked to someone else.
+        """
+        if self.get_user_settings(discord_id):
+            self._execute(
+                "UPDATE user_data SET bga_id = ?, bga_username = ? WHERE discord_id = ?",
+                (str(bga_id), bga_username, discord_id),
+            )
+        else:
+            self._execute(
+                "INSERT INTO user_data (discord_id, bga_id, bga_username, dm_enabled) "
+                "VALUES (?, ?, ?, 0)",
+                (discord_id, str(bga_id), bga_username),
+            )
+        logging.info(f"[DATABASE] User {discord_id} linked to BGA {bga_username} ({bga_id}).")
+
+    def get_all_links(self):
+        """Return [(discord_id, bga_id, bga_username)] for every linked user."""
+        results = self._execute("SELECT discord_id, bga_id, bga_username FROM user_data")
+        return list(results) if results else []
+
     def delete_user_data(self, discord_id):
         """Removes a user from the database."""
         self._execute("DELETE FROM user_data WHERE discord_id = ?", (discord_id,))
@@ -127,7 +198,8 @@ class BGADatabase(BaseDatabase):
     def get_user_settings(self, discord_id: int):
         """Get all settings for a user."""
         results = self._execute(
-            "SELECT bga_id, channel_enabled, dm_enabled FROM user_data WHERE discord_id = ?",
+            "SELECT bga_id, channel_enabled, dm_enabled, bga_username FROM user_data "
+            "WHERE discord_id = ?",
             (discord_id,)
         )
         if not results:
@@ -135,7 +207,8 @@ class BGADatabase(BaseDatabase):
         return {
             'bga_id': results[0][0],
             'channel_enabled': bool(results[0][1]),
-            'dm_enabled': bool(results[0][2])
+            'dm_enabled': bool(results[0][2]),
+            'bga_username': results[0][3],
         }
 
     # Game Management
@@ -167,6 +240,77 @@ class BGADatabase(BaseDatabase):
         """Retrieves the active player ID for a game."""
         results = self._execute("SELECT active_player_id FROM game_data WHERE id = ?", (id,))
         return results[0][0] if results else None
+
+    def get_game_extras(self, game_id):
+        """Thread id, turn start time and clock-warned players for a game."""
+        results = self._execute(
+            "SELECT thread_id, turn_since, warned FROM game_data WHERE id = ?", (game_id,)
+        )
+        if not results:
+            return GameExtras(None, None, "")
+        thread_id, turn_since, warned = results[0]
+        return GameExtras(thread_id, turn_since, warned or "")
+
+    def set_game_thread(self, game_id, thread_id):
+        self._execute("UPDATE game_data SET thread_id = ? WHERE id = ?", (thread_id, game_id))
+
+    def start_turn(self, game_id, active_player_id, turn_since):
+        """Record new active players, when their turn began, and reset clock warnings."""
+        self._execute(
+            "UPDATE game_data SET active_player_id = ?, turn_since = ?, warned = '' WHERE id = ?",
+            (active_player_id, turn_since, game_id),
+        )
+        logging.info(f"[DATABASE] Game {game_id} updated: Active Player → {active_player_id}.")
+
+    def set_active_players(self, game_id, active_player_id):
+        """Update active players without restarting the turn (someone finished early)."""
+        self._execute(
+            "UPDATE game_data SET active_player_id = ? WHERE id = ?", (active_player_id, game_id)
+        )
+
+    def set_warned(self, game_id, warned):
+        self._execute("UPDATE game_data SET warned = ? WHERE id = ?", (warned, game_id))
+
+    def save_game_results(self, table_id, game_name, ended_at, rows):
+        """rows: [(bga_id, player_name, rank, score, elo_change)]"""
+        for bga_id, player_name, rank, score, elo_change in rows:
+            self._execute(
+                "INSERT OR REPLACE INTO game_results "
+                "(table_id, game_name, ended_at, bga_id, player_name, rank, score, elo_change) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (table_id, game_name, ended_at, str(bga_id), player_name, rank, score, elo_change),
+            )
+        logging.info(f"[DATABASE] Saved results for table {table_id} ({len(rows)} players).")
+
+    # Looking for players
+    def create_lfg(self, message_id, channel_id, host_id, game, seats, note):
+        self._execute(
+            "INSERT INTO lfg_posts (message_id, channel_id, host_id, game, seats, note, members) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (message_id, channel_id, host_id, game, seats, note, str(host_id)),
+        )
+
+    def get_lfg(self, message_id):
+        results = self._execute(
+            "SELECT message_id, channel_id, host_id, game, seats, note, members, closed "
+            "FROM lfg_posts WHERE message_id = ?",
+            (message_id,),
+        )
+        if not results:
+            return None
+        row = results[0]
+        return {
+            "message_id": row[0], "channel_id": row[1], "host_id": row[2], "game": row[3],
+            "seats": row[4], "note": row[5],
+            "members": [int(m) for m in row[6].split(",") if m],
+            "closed": bool(row[7]),
+        }
+
+    def update_lfg(self, message_id, members, closed):
+        self._execute(
+            "UPDATE lfg_posts SET members = ?, closed = ? WHERE message_id = ?",
+            (",".join(str(m) for m in members), 1 if closed else 0, message_id),
+        )
 
     def get_game_by_id(self, game_id):
         """Retrieves a game by its ID."""

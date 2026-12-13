@@ -1,12 +1,16 @@
 import logging
+import re
 import sqlite3
 from discord.ext import commands
 from discord import app_commands
 import discord
+import time
+
 from . import webscraper
 from src.database import Database
 from . import utils
 from src.config import Config
+from .bga_notify import create_game_thread, display_name, mention_for, notify_turn  # noqa: F401
 
 
 class BGACommands(commands.Cog):
@@ -52,9 +56,17 @@ class BGACommands(commands.Cog):
             self.database.insert_game_data(
                 game_id, game_url, game_name, utils.joinPlayerIds(active_players)
             )
+            self.database.start_turn(
+                game_id, utils.joinPlayerIds(active_players), int(time.time())
+            )
+            game = self.database.get_game_by_id(game_id)
+            thread = await create_game_thread(
+                self.bot, self.database, game, self.notify_channel_id
+            )
 
+            where = f" Turn pings go in {thread.mention}." if thread else ""
             await interaction.followup.send(
-                f"Now tracking BGA game: {game_name} (ID: {game_id})"
+                f"Now tracking BGA game: {display_name(game_name)} (ID: {game_id}).{where}"
             )
             await notify_turn(
                 self.bot, active_players, game_id,
@@ -81,18 +93,37 @@ class BGACommands(commands.Cog):
                 f"Failed to track BGA game. Please verify the URL is correct: {url}"
             )
 
-    @app_commands.command(name="bga_link", description="Link your Discord account to your BGA ID")
-    @app_commands.describe(bga_id="Your Board Game Arena username")
-    async def bga_link(self, interaction: discord.Interaction, bga_id: str):
+    @app_commands.command(name="bga_link", description="Link your Discord account to your BGA account")
+    @app_commands.describe(
+        bga_username="Your Board Game Arena username (or your BGA profile link)"
+    )
+    async def bga_link(self, interaction: discord.Interaction, bga_username: str):
+        await interaction.response.defer(ephemeral=True)
         try:
-            self.database.insert_user_data(interaction.user.id, bga_id)
-            await interaction.response.send_message(f"Successfully linked to BGA account: {bga_id}")
-            logging.info(f"User {interaction.user.id} linked to BGA account {bga_id}")
+            player = await _lookup_bga_player(bga_username)
+            if not player:
+                await interaction.followup.send(
+                    f"I couldn't find a BGA player named **{bga_username}**. Check the "
+                    "spelling: it's the name shown on your BGA profile.",
+                    ephemeral=True,
+                )
+                return
+            bga_id, username = player
+            self.database.link_user(interaction.user.id, bga_id, username)
+            await interaction.followup.send(
+                f"Linked to BGA account **{username}**. You'll be pinged when it's your "
+                "turn in tracked games.",
+                ephemeral=True,
+            )
         except sqlite3.IntegrityError:
-            await interaction.response.send_message("This Discord account or BGA ID is already linked!", ephemeral=True)
-            logging.warning(f"Failed to link user {interaction.user.id} - already exists")
+            await interaction.followup.send(
+                "That BGA account is already linked to another Discord member.", ephemeral=True
+            )
+            logging.warning(f"Failed to link user {interaction.user.id} - BGA id taken")
         except Exception:
-            await interaction.response.send_message("An error occurred while linking your account. Please try again.", ephemeral=True)
+            await interaction.followup.send(
+                "An error occurred while linking your account. Please try again.", ephemeral=True
+            )
             logging.exception(f"Error linking BGA account for user {interaction.user.id}")
 
     @app_commands.command(name="bga_users", description="Show all linked BGA users (debug)")
@@ -137,6 +168,55 @@ class BGACommands(commands.Cog):
             await interaction.response.send_message("An unexpected error occurred.")
             logging.exception("Unexpected error in bga_games")
 
+    @app_commands.command(name="bga_status", description="Show whose turn it is in every tracked BGA game")
+    async def bga_status(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        try:
+            games = self.database.get_all_games()
+            if not games:
+                await interaction.followup.send("No games currently being tracked.")
+                return
+            embed = discord.Embed(title="🎲 BGA games in progress", color=discord.Color.blue())
+            for game in games[:25]:  # Discord allows 25 fields per embed
+                players = utils.splitPlayerIds(game.activePlayerId)
+                names = {}
+                progress = None
+                try:
+                    info = await webscraper.fetchTableInfo(game.id)
+                    names = {
+                        str(p.get("id")): p.get("fullname")
+                        for p in (info.get("players") or {}).values()
+                        if isinstance(p, dict)
+                    }
+                    progress = info.get("progression")
+                except Exception as e:  # status still shows what the database knows
+                    logging.warning(f"bga_status: no table info for {game.id}: {e}")
+
+                waiting = []
+                for pid in players:
+                    label = names.get(pid) or f"player {pid}"
+                    mention = mention_for(self.database, pid)
+                    waiting.append(f"{label} ({mention})" if mention else label)
+                lines = [f"[Open game]({game.url})"]
+                lines.append(f"Waiting on: {', '.join(waiting)}" if waiting else "Waiting on: nobody")
+                turn_since = self.database.get_game_extras(game.id).turn_since
+                if turn_since and players:
+                    lines.append(f"Turn started: <t:{turn_since}:R>")
+                if progress not in (None, ""):
+                    lines.append(f"Progress: {progress}%")
+                embed.add_field(
+                    name=f"{display_name(game.name)} · {game.id}",
+                    value="\n".join(lines),
+                    inline=False,
+                )
+            await interaction.followup.send(embed=embed)
+        except sqlite3.Error as e:
+            await interaction.followup.send(f"Database error: {e}")
+            logging.error(f"Database error in bga_status: {e}")
+        except Exception:
+            await interaction.followup.send("An unexpected error occurred.")
+            logging.exception("Unexpected error in bga_status")
+
     @app_commands.command(name="bga_settings", description="Show your current BGA settings")
     async def bga_settings(self, interaction: discord.Interaction):
         """Show current user settings"""
@@ -162,9 +242,10 @@ class BGACommands(commands.Cog):
                 title="🎲 Your BGA Settings",
                 color=discord.Color.blue()
             )
+            username = settings.get('bga_username')
             embed.add_field(
-                name="BGA Username", 
-                value=settings['bga_id'], 
+                name="BGA account",
+                value=f"{username} (id {settings['bga_id']})" if username else settings['bga_id'],
                 inline=False
             )
             embed.add_field(
@@ -234,64 +315,18 @@ class BGACommands(commands.Cog):
             )
             logging.exception(f"Unexpected error updating notification prefs for {interaction.user.id}")
 
-async def notify_turn(bot, bga_ids, game_id, database: Database, notify_channel_id: int):
-    """Tell every player in bga_ids that it's their turn in a BGA game.
+_PROFILE_ID_RE = re.compile(r"player\?(?:[^#]*&)?id=(\d+)")
 
-    Players with channel notifications on are mentioned together in one channel
-    message; players with DMs on get their own DM.
-    """
-    logging.info(f"Notifying turn for BGA game {game_id}, players {bga_ids}")
-    game = database.get_game_by_id(game_id)
-    if not game:
-        logging.error(f"Game {game_id} not found; cannot notify")
-        return
 
-    channel_mentions = []
-    dm_users = []
-    for bga_id in bga_ids:
-        discord_id = database.get_discord_id_by_bga_id(bga_id)
-        if not discord_id:
-            continue
-        discord_id = int(discord_id)
-        prefs = database.get_notification_preferences(discord_id)
-        if not prefs:
-            logging.error(f"No notification preferences found for user {discord_id}")
-            continue
-        if prefs['channel_enabled']:
-            channel_mentions.append(f"<@{discord_id}>")
-        if prefs['dm_enabled']:
-            dm_users.append(discord_id)
+async def _lookup_bga_player(text):
+    """Resolve a username, profile link or numeric id to (bga_id, username), or None."""
+    text = text.strip()
+    match = _PROFILE_ID_RE.search(text)
+    if match or text.isdigit():
+        bga_id = match.group(1) if match else text
+        return bga_id, None
+    return await webscraper.findPlayer(text)
 
-    if channel_mentions:
-        try:
-            channel = bot.get_channel(notify_channel_id)
-            if channel is None:
-                logging.error(f"Channel {notify_channel_id} not found or bot lacks access")
-            else:
-                await channel.send(
-                    f"🎲 It's your turn {' '.join(channel_mentions)} in [{game.name}]({game.url})!"
-                )
-                logging.info("Turn notification sent to channel successfully")
-        except discord.HTTPException as e:
-            logging.error(f"Failed to send channel notification: {e}")
-        except Exception:
-            logging.exception("Unexpected error sending channel notification")
-
-    for discord_id in dm_users:
-        logging.info(f"Attempting to send DM to user {discord_id}")
-        try:
-            user = await bot.fetch_user(discord_id)
-            dm_channel = await user.create_dm()
-            await dm_channel.send(
-                f"🎲 It's your turn in [{game.name}]({game.url})!"
-            )
-            logging.info("Turn notification sent via DM successfully")
-        except discord.Forbidden:
-            logging.error(f"Could not send DM - user {discord_id} has DMs disabled")
-        except discord.HTTPException as e:
-            logging.error(f"Failed to send DM notification: {e}")
-        except Exception:
-            logging.exception(f"Unexpected error sending DM to {discord_id}")
 
 async def setup(bot):
     cfg = Config.load()

@@ -37,6 +37,8 @@ _GAME_URL_RE = re.compile(r"boardgamearena\.com/\d+/[\w-]+\?(?:[^#]*&)?table=\d+
 
 _login_lock = asyncio.Lock()
 _last_login_failure = 0.0
+# BGA's CSRF token for ajax calls. Pages embed it; it changes when the session does.
+_request_token = None
 
 
 class BGALoginRequired(Exception):
@@ -54,11 +56,13 @@ def _is_login_redirect(final_url):
     return host.endswith("boardgamearena.com") and final_url.path.rstrip("/") == "/account"
 
 
-async def _get(url, headers=None):
+async def _get(url, headers=None, params=None):
     """GET with retry on network errors. Returns (text, final URL after redirects)."""
     for attempt in range(MAX_RETRIES):
         try:
-            async with _session().get(url, timeout=TIMEOUT, headers=headers) as response:
+            async with _session().get(
+                url, timeout=TIMEOUT, headers=headers, params=params
+            ) as response:
                 return await response.text(), response.url
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             if attempt == MAX_RETRIES - 1:  # Last attempt
@@ -93,6 +97,8 @@ async def login_to_bga():
         # boardgamearena.com makes BGA ignore the new login there and bounce
         # game pages to en.boardgamearena.com and on to an unreachable server.
         _session().cookie_jar.clear(lambda c: "boardgamearena.com" in (c["domain"] or ""))
+        global _request_token
+        _request_token = None
         try:
             page, _ = await _get(BGA_LOGIN_PAGE)
             match = _REQUEST_TOKEN_RE.search(page)
@@ -143,6 +149,56 @@ async def _make_request(url):
     return text
 
 
+async def _ajax(path, params):
+    """Call a BGA ajax endpoint (e.g. /table/table/tableinfos.html) and return its data.
+
+    Raises RuntimeError if BGA answers with an error.
+    """
+    global _request_token
+    for attempt in range(2):
+        if not _request_token:
+            # Any page carries the token. Not /account: it looks like a login redirect.
+            page = await _make_request(f"{BGA_BASE}/gamelist")
+            match = _REQUEST_TOKEN_RE.search(page)
+            if not match:
+                raise RuntimeError("No request token on the BGA game list page")
+            _request_token = match.group(1)
+        text, _ = await _get(
+            f"{BGA_BASE}{path}",
+            params=params,
+            headers={"X-Request-Token": _request_token, "X-Requested-With": "XMLHttpRequest"},
+        )
+        try:
+            body = json.loads(text)
+        except ValueError as e:
+            raise RuntimeError(f"{path} returned something that is not JSON: {text[:200]}") from e
+        if not isinstance(body, dict):
+            raise RuntimeError(f"{path} returned unexpected JSON: {text[:200]}")
+        if body.get("code") == 806 and attempt == 0:  # stale CSRF token
+            _request_token = None
+            continue
+        return body
+    raise RuntimeError(f"{path} kept rejecting the request token")
+
+
+async def fetchTableInfo(table_id):
+    """BGA's info for one table: game, server, players, status and, once over, results."""
+    body = await _ajax("/table/table/tableinfos.html", {"id": table_id})
+    data = body.get("data")
+    if body.get("status") != 1 or not isinstance(data, dict):
+        raise RuntimeError(f"tableinfos failed for table {table_id}: {body.get('error')}")
+    return data
+
+
+async def findPlayer(username):
+    """Look up a BGA player by exact username. Returns (player_id, username) or None."""
+    body = await _ajax("/player/player/findplayer.html", {"q": username.strip()})
+    for item in body.get("items") or []:
+        if str(item.get("q", "")).lower() == username.strip().lower():
+            return str(item["id"]), item["q"]
+    return None
+
+
 async def resolveGameUrl(url):
     """Turn any BGA table link into the game-page URL the scraper reads.
 
@@ -156,23 +212,7 @@ async def resolveGameUrl(url):
     if not table_id:
         raise ValueError(f"No table id in {url}")
 
-    page = await _make_request(f"{BGA_BASE}/table?table={table_id}")
-    match = _REQUEST_TOKEN_RE.search(page)
-    if not match:
-        raise RuntimeError("No request token on the BGA table page")
-
-    text, _ = await _get(
-        f"{BGA_TABLEINFOS_URL}?id={table_id}",
-        headers={"X-Request-Token": match.group(1), "X-Requested-With": "XMLHttpRequest"},
-    )
-    try:
-        body = json.loads(text)
-    except ValueError as e:
-        raise RuntimeError(f"tableinfos returned something that is not JSON: {text[:200]}") from e
-    data = body.get("data") if isinstance(body, dict) else None
-    if body.get("status") != 1 or not isinstance(data, dict):
-        raise RuntimeError(f"tableinfos failed for table {table_id}: {body.get('error')}")
-
+    data = await fetchTableInfo(table_id)
     gameserver = data.get("gameserver")
     game_name = data.get("game_name")
     if not gameserver or not game_name:
@@ -181,6 +221,46 @@ async def resolveGameUrl(url):
             f"keys: {sorted(data.keys())}"
         )
     return f"https://boardgamearena.com/{gameserver}/{game_name}?table={table_id}"
+
+
+def parseResults(table_info):
+    """Final standings from a finished table's info, best first.
+
+    Returns (rows, endgame_reason) where rows are dicts with bga_id, name, rank,
+    score and elo_change (each may be None, e.g. when the game ended on a timeout).
+    """
+    result = table_info.get("result") or {}
+    rows = []
+    for p in result.get("player") or []:
+        rows.append({
+            "bga_id": str(p.get("player_id")),
+            "name": p.get("name"),
+            "rank": _to_int(p.get("gamerank")),
+            "score": _to_int(p.get("score")),
+            "elo_change": _to_int(p.get("point_win")),
+        })
+    rows.sort(key=lambda r: (r["rank"] is None, r["rank"] or 0))
+    return rows, result.get("endgame_reason")
+
+
+def _to_int(value):
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def parseClocks(html):
+    """Seconds left on each player's clock, from the game page: {player_id: seconds}."""
+    start = html.find('"gamestate":{')
+    state = html[start:] if start != -1 else html
+    match = re.search(r'"reflexion":\{"total":\{([^}]*)\}', state)
+    if not match:
+        return {}
+    return {
+        pid: int(float(secs))
+        for pid, secs in re.findall(r'"(\d+)":"?(-?[\d.]+)"?', match.group(1))
+    }
 
 
 def parseActivePlayers(html):
@@ -201,16 +281,26 @@ def parseActivePlayers(html):
     return []
 
 
-async def fetchActivePlayers(url):
-    """Fetch the ids of the players whose turn it is. None if the page can't be read."""
+async def fetchGameState(url):
+    """Read a game page once: (active player ids, {player id: clock seconds}).
+
+    Returns (None, {}) if the page can't be read.
+    """
     try:
-        return parseActivePlayers(await _make_request(url))
+        html = await _make_request(url)
+        return parseActivePlayers(html), parseClocks(html)
     except BGALoginRequired:
         logging.error(f"[BGA] {url} needs a BGA login and the bot could not log in")
-        return None
+        return None, {}
     except Exception as e:
-        logging.error(f"Error fetching active players: {e}")
-        return None
+        logging.error(f"Error fetching game state: {e}")
+        return None, {}
+
+
+async def fetchActivePlayers(url):
+    """Fetch the ids of the players whose turn it is. None if the page can't be read."""
+    players, _ = await fetchGameState(url)
+    return players
 
 
 async def checkIfGameEnded(url):
