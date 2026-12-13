@@ -8,7 +8,12 @@ setup .env or env vars:
 ```
 DISCORD_TOKEN=MIi...
 NOTIFY_CHANNEL_ID=3u98sjfd9in....
+BGA_USERNAME=your-bot-bga-account
+BGA_PASSWORD=...
 ```
+
+BGA only shows in-progress games to logged-in users, so the bot needs its own
+BGA account to track games. Use a dedicated account, not a personal one.
 
 create a python venv and activate it. Install requirements and run script
 

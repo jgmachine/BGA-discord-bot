@@ -41,30 +41,43 @@ class BGACommands(commands.Cog):
     @app_commands.command(name="bga_track", description="Start tracking a BGA game")
     @app_commands.describe(url="The URL of the Board Game Arena table")
     async def bga_track(self, interaction: discord.Interaction, url: str):
+        # Logging in to BGA and resolving the table can take longer than the
+        # 3 seconds Discord allows for a first reply.
+        await interaction.response.defer()
         try:
             game_id = utils.extractGameId(url)
-            game_name, active_player_id = await webscraper.getGameInfo(url)
+            game_url = await webscraper.resolveGameUrl(url)
+            game_name, active_players = await webscraper.getGameInfo(game_url)
 
-            self.database.insert_game_data(game_id, url, game_name, active_player_id)
+            self.database.insert_game_data(
+                game_id, game_url, game_name, utils.joinPlayerIds(active_players)
+            )
 
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"Now tracking BGA game: {game_name} (ID: {game_id})"
             )
             await notify_turn(
-                self.bot, active_player_id, game_id,
+                self.bot, active_players, game_id,
                 self.database, self.notify_channel_id,
             )
 
-        except (TypeError, sqlite3.Error, RuntimeError) as e:
+        except webscraper.BGALoginRequired:
+            logging.error(f"BGA login required to track {url} and the bot could not log in")
+            await interaction.followup.send(
+                "BGA only shows this game to logged-in users, and the bot couldn't log in "
+                "to its BGA account. Check BGA_USERNAME / BGA_PASSWORD and the bot logs."
+            )
+        except (TypeError, ValueError, sqlite3.Error, RuntimeError) as e:
             # TypeError: getGameInfo returned None and was unpacked into a tuple.
-            # RuntimeError: webscraper could not reach BGA.
+            # ValueError: no table id in the URL.
+            # RuntimeError: webscraper could not reach BGA or resolve the table.
             logging.error(f"Error when tracking BGA game {url}: {e}")
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"Failed to track BGA game. Please verify the URL is correct: {url}"
             )
         except Exception:
             logging.exception(f"Unexpected error tracking BGA game {url}")
-            await interaction.response.send_message(
+            await interaction.followup.send(
                 f"Failed to track BGA game. Please verify the URL is correct: {url}"
             )
 
@@ -221,57 +234,64 @@ class BGACommands(commands.Cog):
             )
             logging.exception(f"Unexpected error updating notification prefs for {interaction.user.id}")
 
-async def notify_turn(bot, bga_id, game_id, database: Database, notify_channel_id: int):
-    """Notify a user that it's their turn in a BGA game."""
-    logging.info(f"Notifying turn for BGA game {game_id}, player {bga_id}")
+async def notify_turn(bot, bga_ids, game_id, database: Database, notify_channel_id: int):
+    """Tell every player in bga_ids that it's their turn in a BGA game.
 
-    discord_id = database.get_discord_id_by_bga_id(bga_id)
-    if discord_id:
+    Players with channel notifications on are mentioned together in one channel
+    message; players with DMs on get their own DM.
+    """
+    logging.info(f"Notifying turn for BGA game {game_id}, players {bga_ids}")
+    game = database.get_game_by_id(game_id)
+    if not game:
+        logging.error(f"Game {game_id} not found; cannot notify")
+        return
+
+    channel_mentions = []
+    dm_users = []
+    for bga_id in bga_ids:
+        discord_id = database.get_discord_id_by_bga_id(bga_id)
+        if not discord_id:
+            continue
         discord_id = int(discord_id)
-        user = await bot.fetch_user(discord_id)
-        if not user:
-            logging.error(f"Could not fetch user with ID {discord_id}")
-            return
-
-        game = database.get_game_by_id(game_id)
         prefs = database.get_notification_preferences(discord_id)
-
         if not prefs:
             logging.error(f"No notification preferences found for user {discord_id}")
-            return
-
-        # Send channel notification if enabled
+            continue
         if prefs['channel_enabled']:
-            try:
-                channel = bot.get_channel(notify_channel_id)
-                if channel is None:
-                    logging.error(f"Channel {notify_channel_id} not found or bot lacks access")
-                else:
-                    mention = f"<@{discord_id}>"
-                    await channel.send(
-                        f"🎲 It's your turn {mention} in [{game.name}]({game.url})!"
-                    )
-                    logging.info("Turn notification sent to channel successfully")
-            except discord.HTTPException as e:
-                logging.error(f"Failed to send channel notification: {e}")
-            except Exception:
-                logging.exception("Unexpected error sending channel notification")
-
-        # Send DM if enabled
+            channel_mentions.append(f"<@{discord_id}>")
         if prefs['dm_enabled']:
-            logging.info(f"Attempting to send DM to user {discord_id}")
-            try:
-                dm_channel = await user.create_dm()
-                await dm_channel.send(
-                    f"🎲 It's your turn in [{game.name}]({game.url})!"
+            dm_users.append(discord_id)
+
+    if channel_mentions:
+        try:
+            channel = bot.get_channel(notify_channel_id)
+            if channel is None:
+                logging.error(f"Channel {notify_channel_id} not found or bot lacks access")
+            else:
+                await channel.send(
+                    f"🎲 It's your turn {' '.join(channel_mentions)} in [{game.name}]({game.url})!"
                 )
-                logging.info("Turn notification sent via DM successfully")
-            except discord.Forbidden:
-                logging.error(f"Could not send DM - user {discord_id} has DMs disabled")
-            except discord.HTTPException as e:
-                logging.error(f"Failed to send DM notification: {e}")
-            except Exception:
-                logging.exception(f"Unexpected error sending DM to {discord_id}")
+                logging.info("Turn notification sent to channel successfully")
+        except discord.HTTPException as e:
+            logging.error(f"Failed to send channel notification: {e}")
+        except Exception:
+            logging.exception("Unexpected error sending channel notification")
+
+    for discord_id in dm_users:
+        logging.info(f"Attempting to send DM to user {discord_id}")
+        try:
+            user = await bot.fetch_user(discord_id)
+            dm_channel = await user.create_dm()
+            await dm_channel.send(
+                f"🎲 It's your turn in [{game.name}]({game.url})!"
+            )
+            logging.info("Turn notification sent via DM successfully")
+        except discord.Forbidden:
+            logging.error(f"Could not send DM - user {discord_id} has DMs disabled")
+        except discord.HTTPException as e:
+            logging.error(f"Failed to send DM notification: {e}")
+        except Exception:
+            logging.exception(f"Unexpected error sending DM to {discord_id}")
 
 async def setup(bot):
     cfg = Config.load()
