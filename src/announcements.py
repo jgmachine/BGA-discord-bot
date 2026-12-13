@@ -45,15 +45,11 @@ ANNOUNCEMENTS = [
     {
         "id": "2026-12-13-12-days-of-counting",
         "date": "2026-12-13",
-        "title": "The 12 Days of Counting 🎄",
+        "title": "🔔 Something is stirring…",
         "lines": [
-            "**From Dec 13 to Dec 24, <#968369030194929706> gets a new rule every day**, "
-            "from counting in French to counting down to Goose Day with six hidden numbers.",
-            "**Win gifts:** hit a hidden number on day N to win N of that day's gift. "
-            "`/counting_gifts` shows who's collected the most.",
-            "**Christmas morning:** the bot sings the channel's recap and crowns the "
-            "top collector its True Love 💝",
-            "The scoreboard is dressed up for the holidays through New Year's Day.",
+            "Strange things are happening in <#968369030194929706>. Twelve days. "
+            "Twelve rules. One true love. 🎁",
+            "Go see for yourself.",
         ],
     },
 ]
