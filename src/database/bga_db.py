@@ -75,6 +75,14 @@ class BGADatabase(BaseDatabase):
             )
         """)
 
+        # Update announcements already published by this bot.
+        self._execute("""
+            CREATE TABLE IF NOT EXISTS announcements (
+                id TEXT PRIMARY KEY,
+                announced_at INTEGER
+            )
+        """)
+
         # Looking-for-players posts and who joined them.
         self._execute("""
             CREATE TABLE IF NOT EXISTS lfg_posts (
@@ -281,6 +289,19 @@ class BGADatabase(BaseDatabase):
                 (table_id, game_name, ended_at, str(bga_id), player_name, rank, score, elo_change),
             )
         logging.info(f"[DATABASE] Saved results for table {table_id} ({len(rows)} players).")
+
+    # Update announcements
+    def is_announced(self, announcement_id):
+        return bool(self._execute(
+            "SELECT 1 FROM announcements WHERE id = ?", (announcement_id,)
+        ))
+
+    def mark_announced(self, announcement_id):
+        self._execute(
+            "INSERT OR IGNORE INTO announcements (id, announced_at) "
+            "VALUES (?, strftime('%s','now'))",
+            (announcement_id,),
+        )
 
     # Looking for players
     def create_lfg(self, message_id, channel_id, host_id, game, seats, note):

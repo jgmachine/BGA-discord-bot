@@ -4,7 +4,7 @@ from src.config import Config
 import discord
 from discord.ext import commands
 from src.database import Database
-from src import taskService, webscraper
+from src import announcements, taskService, webscraper
 from src.services import service_manager  # Add this import
 import asyncio
 from pathlib import Path
@@ -98,6 +98,14 @@ class BGABot:
                     
             except Exception as e:
                 logging.error(f"❌ Failed to initialize services: {e}")
+
+            # Last, and on its own: a problem here must not stop anything above.
+            try:
+                await announcements.announce_updates(
+                    self.bot, self.database, self.config.notify_channel_id
+                )
+            except Exception:
+                logging.exception("❌ Failed to post update announcements")
         
         try:
             await self.bot.start(self.config.discord_token)
