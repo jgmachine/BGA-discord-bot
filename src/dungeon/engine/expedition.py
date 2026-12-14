@@ -72,6 +72,10 @@ CANDLE_BURN = 8                 # ...and it burns down one flame every this many
 WIPE_FLAMES = 2                 # a wipe puts out this many on top of the falls
 HEARTH_HEAL, HEARTH_RELIGHT = 0.6, 2  # a 🔥 hearth heals this share of max HP and relights flames
 ELITE_HP = 1.8                  # a 💀 elite has this much more HP than its kind
+FIGHT_MONSTERS = {1: (2, 3), 2: (2, 4), 3: (2, 4)}  # monsters in a ⚔️ fight, fewest and most, by floor
+FIGHT_HP = 0.8                  # each monster in a fight is a bit smaller, since there are more of them
+FIGHT_EXTRA = 0.7               # chance a fight also has a lock, trap or hazard (and a smaller one of two)
+EXTRA_WEIGHTS = {"lock": 40, "trap": 35, "hazard": 25}
 ROOM_WEIGHTS = {"fight": 45, "elite": 14, "treasure": 12, "hearth": 9, "odd": 16}
 HIDDEN_CHANCE = 0.25            # rooms on the map whose kind stays ❔ until you walk in
 MONSTER_TWIST_CHANCE = {1: 0.08, 2: 0.15, 3: 0.2}  # per monster in a fight, by floor
@@ -88,6 +92,16 @@ ROOM_KINDS = {"fight": ("⚔️", "Fight"), "elite": ("💀", "Elite"), "treasur
 def _known(cls, data):
     names = {f.name for f in fields(cls)}
     return {k: v for k, v in data.items() if k in names}
+
+
+def _pick_distinct(rng, weights, k):
+    """k different keys, picked by weight."""
+    pool, out = dict(weights), []
+    while pool and len(out) < k:
+        key = rng.choices(list(pool), weights=list(pool.values()))[0]
+        out.append(key)
+        del pool[key]
+    return out
 
 
 def next_round_time(now):
@@ -640,14 +654,14 @@ class Dungeon:
             if rng.random() < 0.4:
                 add_monster(pick(), twist=maybe_twist())
         elif kind == "fight":
-            for _ in range(1 + (rng.random() < 0.5) + (floor >= 2 and rng.random() < 0.35)):
-                add_monster(pick(), twist=maybe_twist())
-            if rng.random() < 0.45:
-                add_obstacle("lock")
-            if rng.random() < 0.30:
-                add_obstacle("trap")
-            if rng.random() < 0.25:
-                add_obstacle("hazard")
+            # always a real fight: at least two monsters, and usually something else going on
+            low, high = FIGHT_MONSTERS.get(floor, FIGHT_MONSTERS[max(FIGHT_MONSTERS)])
+            count = low + sum(rng.random() < 0.45 for _ in range(high - low))
+            for _ in range(count):
+                add_monster(pick(), twist=maybe_twist(), hp=FIGHT_HP)
+            extras = (rng.random() < FIGHT_EXTRA) + (rng.random() < FIGHT_EXTRA * 0.25)
+            for okind in _pick_distinct(rng, EXTRA_WEIGHTS, extras):
+                add_obstacle(okind)
         return Room(floor=floor, number=number, template=template, problems=problems, boss=kind == "boss",
                     sized_for=party, node=node, kind=kind)
 
