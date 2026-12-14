@@ -804,17 +804,53 @@ def test_fights_always_have_a_couple_of_things_going_on():
 
 
 
-def test_treasure_and_odd_rooms_are_never_empty():
+def treasure_run(seed, ambush):
+    """A party of one votes into a 🎁 treasure room; the chest is (or isn't) an ambush."""
+    store = ex.MemoryStore()
+    d = ex.Dungeon(CONTENT, store, random.Random(seed))
+    d.start_expedition(T0)
+    add_player(d, 1)
+    nid = d.exp.choices[0]
+    move(d, 1, f"go:{nid}", now=T0 + 60)
+    d.exp.nodes[nid]["kind"] = "treasure"
+    saved = ex.TREASURE_AMBUSH
+    ex.TREASURE_AMBUSH = {f: (1.0 if ambush else 0.0) for f in saved}
+    try:
+        next_round(d)
+    finally:
+        ex.TREASURE_AMBUSH = saved
+    return d, store, nid
+
+
+def test_a_treasure_chest_opens_on_the_way_in():
+    d, store, nid = treasure_run(9, ambush=False)
+    p = store.get_player(1)
+    lines = lines_of(d)
+    assert d.exp.nodes[nid]["state"] == "cleared"  # no round spent on it: straight on to the next fork
+    assert d.exp.room.node != nid or d.exp.phase == "crossroads"
+    assert p.run_coins > 0 and len(p.bag()) >= 2  # starter weapon plus the chest's item
+    assert any("chests spring open" in line for line in lines)
+
+
+def test_sometimes_the_chest_is_an_ambush():
+    d, store, nid = treasure_run(9, ambush=True)
+    room = d.exp.room
+    assert room.node == nid and room.kind == "treasure" and room.ambush and d.exp.phase == "room"
+    monsters = [p for p in room.problems if p.kind == "monster"]
+    assert len(monsters) >= 2 and not room.cleared
+    assert any("Ambush!" in line for line in lines_of(d))
+    # an ambush survives a save and load
+    assert ex.Expedition.from_dict(d.exp.to_dict()).room.ambush
+
+
+def test_odd_finds_never_come_alone():
     d, _ = make(35)
     for floor in (1, 2, 3):
         for seed in range(300):
             d.rng = random.Random(seed)
-            chest = d._new_room(floor, 1, kind="treasure")
-            kinds = [p.kind for p in chest.problems]
-            assert "monster" in kinds and "lock" in kinds  # the chests are always guarded
-            odd = d._new_room(floor, 1, kind="odd")
-            kinds = [p.kind for p in odd.problems]
+            kinds = [p.kind for p in d._new_room(floor, 1, kind="odd").problems]
             assert "odd" in kinds and len(kinds) >= 2
+
 
 def test_monster_twists_and_elites():
     d, store = make(32)

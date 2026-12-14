@@ -76,7 +76,12 @@ FIGHT_MONSTERS = {1: (2, 3), 2: (2, 4), 3: (2, 4)}  # monsters in a ⚔️ fight
 FIGHT_HP = 0.8                  # each monster in a fight is a bit smaller, since there are more of them
 FIGHT_EXTRA = 0.7               # chance a fight also has a lock, trap or hazard (and a smaller one of two)
 EXTRA_WEIGHTS = {"lock": 40, "trap": 35, "hazard": 25}
-TREASURE_SECOND_GUARD = 0.4       # a 🎁 treasure room always has a guard, sometimes two
+TREASURE_BUMP = 1                 # a 🎁 treasure chest: one item each, a rarity step better than a fight
+TREASURE_COINS = 2                # …and double the coins a fight pays
+TREASURE_AMBUSH = {1: 0.15, 2: 0.2, 3: 0.25}  # chance the chest is a setup: monsters burst out first
+AMBUSH_LINES = ["The lid flies open and something inside bites back!",
+                "The wrapping paper shifts. It was never wrapping paper.",
+                "As the first latch clicks, things drop from the rafters!"]
 ODD_GUARD = 0.7                   # a ❓ odd find usually has a monster with it, otherwise a trap or hazard
 ROOM_WEIGHTS = {"fight": 45, "elite": 14, "treasure": 12, "hearth": 9, "odd": 16}
 HIDDEN_CHANCE = 0.25            # rooms on the map whose kind stays ❔ until you walk in
@@ -143,6 +148,7 @@ class Room:
     sized_for: int = 1       # the party size its problems were made for
     node: str = ""           # its place on the run's map ("" for a floor's entrance)
     kind: str = "fight"      # fight | elite | treasure | hearth | odd | boss | entrance
+    ambush: bool = False     # a 🎁 treasure room whose chest turned out to be a setup
 
 
 @dataclass
@@ -556,6 +562,9 @@ class Dungeon:
         elif node["kind"] == "hearth":
             self._hearth()
             return
+        elif node["kind"] == "treasure":
+            self._treasure()
+            return
         self._reveal_with_wick()
 
     def _hearth(self):
@@ -574,6 +583,41 @@ class Dungeon:
         self._log("🔥 The party warms up by the hearth and patches each other up"
                   + (f", and the candle takes **{lit}** more flame{'s' if lit != 1 else ''}" if lit else "") + ".")
         self.exp.room.cleared = True
+        self._advance(None)
+
+    def _treasure(self):
+        """🎁 A treasure room: no fight, no lockpicking. Everyone inside gets something, and on we go."""
+        exp = self.exp
+        floor = exp.room.floor
+        if self.rng.random() < TREASURE_AMBUSH.get(floor, 0.2):
+            # a surprise: it's a fight first, and the chest pays out (double coins, sure loot) once it's won
+            ambush = self._new_room(floor, exp.room.number, kind="fight", node=exp.room.node)
+            ambush.kind, ambush.template, ambush.ambush = "treasure", exp.room.template, True
+            exp.room = ambush
+            self._log(f"💥 **Ambush!** {self.rng.choice(AMBUSH_LINES)} Win the fight and the chest is yours.")
+            self._reveal_with_wick()
+            return
+        lines = []
+        for p in self.members():
+            s = self.stats(p)
+            coins = round(self.rng.randint(3, 8) * floor * TREASURE_COINS * (1 + s["coins"] / 100)
+                          * self.twist("coins", 1.0))
+            p.run_coins += coins
+            got = f"+{coins} coins"
+            item = self._reward_item(p, ch.roll_item(self.content, floor, self.rng, bump=TREASURE_BUMP,
+                                                     consumables=False), source=None)
+            if item:
+                got += f", {ch.item_label(self.content, item)}"
+            if self.reward_factor(p) < 1:
+                got += " (veteran: reduced rewards)"
+            lines.append(f"**{p.name}** {got}")
+            ch.add_news(p, f"🎁 You opened a chest in {self.room_def().name}: {got}.")
+            self._save_player(p)
+        if lines:
+            self._log("🎁 **The chests spring open!** " + " · ".join(lines))
+        else:
+            self._log("🎁 The chests sit open, but nobody's inside to fill their pockets. Elves cart it all off.")
+        exp.room.cleared = True
         self._advance(None)
 
     def _reveal_with_wick(self):
@@ -641,15 +685,6 @@ class Dungeon:
             elites = [m for m in self.content.monsters.values() if m.elite and floor in m.floors]
             mdef = rng.choice(elites) if elites and rng.random() < 0.5 else pick()
             add_monster(mdef, twist=rng.choice(MONSTER_TWISTS), hp=ELITE_HP)
-        elif kind == "treasure":
-            # the chests are always guarded: something to fight while the lockpicks work
-            for _ in range(1 + (rng.random() < TREASURE_SECOND_GUARD)):
-                add_monster(pick(), twist=maybe_twist(), hp=FIGHT_HP)
-            add_obstacle("lock", optional=False)
-            if rng.random() < 0.6:
-                add_obstacle("lock", optional=False)
-            if rng.random() < 0.4:
-                add_obstacle(rng.choice(["trap", "hazard"]))
         elif kind == "odd":
             # never just the odd thing on its own: something else is in there with it
             add_obstacle("odd", optional=False)
@@ -1562,7 +1597,7 @@ class Dungeon:
             xp = self._grant_xp(p, xp_pool * (0.5 + 0.5 * rounds / best))
             p.rooms_cleared += 1
             got = f"+{xp} XP, +{coins} coins"
-            sure = room.boss or room.kind == "elite"
+            sure = room.boss or room.kind in ("elite", "treasure")
             chance = (LOOT_CHANCE + s["loot"]) * factor * self.twist("loot", 1.0)
             if sure or self.rng.random() * 100 < chance:
                 item = self._reward_item(p, ch.roll_item(self.content, floor, self.rng,

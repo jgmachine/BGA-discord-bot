@@ -18,7 +18,7 @@ STATUS_TITLES = {
 KIND_TEXT = {  # what each kind of room on the map holds, for the crossroads
     "fight": "monsters, maybe a lock or a trap",
     "elite": "one tough monster with a twist. Sure loot, and sometimes a unique",
-    "treasure": "chests to open (double coins), and traps guarding them",
+    "treasure": "a chest: something for everyone inside, no fight. Usually",
     "hearth": "a warm fire: everyone heals and the candle is relit a little",
     "odd": "something strange to poke at. It might bless you, or not",
     "boss": "the end of the run",
@@ -158,6 +158,8 @@ def _room_layout(d, now, attached, party_lines, between_lines):
     crossroads = exp.active and (exp.phase == "crossroads" or exp.room.kind == "entrance")
     kind_emoji, kind_label = ROOM_KINDS.get(exp.room.kind, ("⚔️", "Fight"))
     where = f"{kind_emoji} {kind_label} · step {exp.room.number} of {total}"
+    if getattr(exp.room, "ambush", False):
+        where = f"{kind_emoji} {kind_label} · 💥 ambush · step {exp.room.number} of {total}"
     if crossroads:
         header = (f"## Floor {exp.room.floor} · 🚪 The way forks\n*Paths lead off into the dark. "
                   f"Everyone gets a vote; the doors open on the hour.*\n-# Run #{exp.number} · {BETA}")

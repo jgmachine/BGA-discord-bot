@@ -173,7 +173,9 @@ spot anyone has found.
 - **The map.** Each floor is `rooms` steps deep (world.yaml). A step offers 1–3 rooms, each
   linked to one or two in the next step, with no paths crossing. The last floor ends in a boss
   picked from `bosses`. Rooms are ⚔️ fight, 💀 elite (one monster with a twist, ×1.8 HP, sure
-  loot, 35% chance of a unique for one helper), 🎁 treasure (required chests, double coins),
+  loot, 35% chance of a unique for one helper), 🎁 treasure (opens on the way in, Slay the
+  Spire style: double coins and a better item for everyone inside, no round spent; 15–25% of
+  the time, by floor, it's an ambush: a fight first, then sure loot and double coins),
   🔥 hearth (heal 60%, clear effects, relight 2 flames; no fight), ❓ odd find (one poke: an
   item, a unique, a stat point, flames, a party heal, a nasty surprise or an ambush) and 👑 boss.
   A quarter of rooms past the first step are ❔ until someone walks in.
