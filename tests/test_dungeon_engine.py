@@ -792,6 +792,17 @@ def test_run_twists_change_the_numbers():
     assert d.twist("coins") == 2 and d.twist("candle") == -4 and d.twist("loot") == 1.5
 
 
+def test_fights_always_have_a_couple_of_things_going_on():
+    d, _ = make(34)
+    for floor in (1, 2, 3):
+        for seed in range(300):
+            d.rng = random.Random(seed)
+            room = d._new_room(floor, 1, kind="fight")
+            monsters = [p for p in room.problems if p.kind == "monster"]
+            low, high = ex.FIGHT_MONSTERS[floor]
+            assert low <= len(monsters) <= high and len(monsters) >= 2
+
+
 def test_monster_twists_and_elites():
     d, store = make(32)
     sure_hits(d)
