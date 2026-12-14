@@ -76,6 +76,8 @@ FIGHT_MONSTERS = {1: (2, 3), 2: (2, 4), 3: (2, 4)}  # monsters in a ⚔️ fight
 FIGHT_HP = 0.8                  # each monster in a fight is a bit smaller, since there are more of them
 FIGHT_EXTRA = 0.7               # chance a fight also has a lock, trap or hazard (and a smaller one of two)
 EXTRA_WEIGHTS = {"lock": 40, "trap": 35, "hazard": 25}
+TREASURE_SECOND_GUARD = 0.4       # a 🎁 treasure room always has a guard, sometimes two
+ODD_GUARD = 0.7                   # a ❓ odd find usually has a monster with it, otherwise a trap or hazard
 ROOM_WEIGHTS = {"fight": 45, "elite": 14, "treasure": 12, "hearth": 9, "odd": 16}
 HIDDEN_CHANCE = 0.25            # rooms on the map whose kind stays ❔ until you walk in
 MONSTER_TWIST_CHANCE = {1: 0.08, 2: 0.15, 3: 0.2}  # per monster in a fight, by floor
@@ -640,19 +642,21 @@ class Dungeon:
             mdef = rng.choice(elites) if elites and rng.random() < 0.5 else pick()
             add_monster(mdef, twist=rng.choice(MONSTER_TWISTS), hp=ELITE_HP)
         elif kind == "treasure":
+            # the chests are always guarded: something to fight while the lockpicks work
+            for _ in range(1 + (rng.random() < TREASURE_SECOND_GUARD)):
+                add_monster(pick(), twist=maybe_twist(), hp=FIGHT_HP)
             add_obstacle("lock", optional=False)
             if rng.random() < 0.6:
                 add_obstacle("lock", optional=False)
-            if rng.random() < 0.5:
-                add_obstacle("trap")
-            if rng.random() < 0.3:
-                add_obstacle("hazard")
-            if rng.random() < 0.3:
-                add_monster(pick())
-        elif kind == "odd":
-            add_obstacle("odd", optional=False)
             if rng.random() < 0.4:
+                add_obstacle(rng.choice(["trap", "hazard"]))
+        elif kind == "odd":
+            # never just the odd thing on its own: something else is in there with it
+            add_obstacle("odd", optional=False)
+            if rng.random() < ODD_GUARD:
                 add_monster(pick(), twist=maybe_twist())
+            else:
+                add_obstacle(rng.choice(["trap", "hazard"]))
         elif kind == "fight":
             # always a real fight: at least two monsters, and usually something else going on
             low, high = FIGHT_MONSTERS.get(floor, FIGHT_MONSTERS[max(FIGHT_MONSTERS)])

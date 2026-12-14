@@ -803,6 +803,19 @@ def test_fights_always_have_a_couple_of_things_going_on():
             assert low <= len(monsters) <= high and len(monsters) >= 2
 
 
+
+def test_treasure_and_odd_rooms_are_never_empty():
+    d, _ = make(35)
+    for floor in (1, 2, 3):
+        for seed in range(300):
+            d.rng = random.Random(seed)
+            chest = d._new_room(floor, 1, kind="treasure")
+            kinds = [p.kind for p in chest.problems]
+            assert "monster" in kinds and "lock" in kinds  # the chests are always guarded
+            odd = d._new_room(floor, 1, kind="odd")
+            kinds = [p.kind for p in odd.problems]
+            assert "odd" in kinds and len(kinds) >= 2
+
 def test_monster_twists_and_elites():
     d, store = make(32)
     sure_hits(d)

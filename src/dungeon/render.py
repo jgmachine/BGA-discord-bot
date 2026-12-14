@@ -258,7 +258,9 @@ def party_text(d, now, max_lines=MAX_PARTY_LINES):
         lines.append("**Nobody's in yet.** Press the red button to join. You'll pick one move "
                      "each round, and once you're in, you're in until the floor is done.")
     if 0 < len(party) < need:  # a hint, never the number: how many it takes is for players to find out
-        lines.append("-# ⚠️ The monsters here look like a lot for " + ("one adventurer" if len(party) == 1 else
+        what = ("The monsters here look" if any(p.kind == "monster" and not p.resolved for p in exp.room.problems)
+                else "This room looks")
+        lines.append(f"-# ⚠️ {what} like a lot for " + ("one adventurer" if len(party) == 1 else
                      "so few") + ". More hands, and stronger ones, would help.")
     resting = []
     for key in exp.last_seen:
