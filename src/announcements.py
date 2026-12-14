@@ -2,8 +2,8 @@
 
 To announce a change, add an entry at the END of ANNOUNCEMENTS with a new unique
 id, today's date, and the channel it belongs in: "bga" (the BGA notifications
-channel) for BGA features, "counting" for the counting game. (The dungeon posts
-its own opening announcement in src/dungeon/cog.py.) Write it for server
+channel) for BGA features, "counting" for the counting game, "dungeon" for the
+dungeon. (Big dungeon changes post their own announcement from src/dungeon/cog.py.) Write it for server
 members, not developers: what they can now do, in plain words. Skip the entry
 when the feature already announces itself where members will see it.
 
@@ -57,6 +57,21 @@ ANNOUNCEMENTS = [
             "Go see for yourself.",
         ],
     },
+    {
+        "id": "2026-12-13-dungeon-chests-and-gifts",
+        "date": "2026-12-13",
+        "channel": "dungeon",
+        "title": "Quicker chests, and gifts for your party",
+        "lines": [
+            "🎁 **Treasure rooms open on the spot.** No more picking locks for hours: walk in and "
+            "everyone inside gets coins and an item, then it's straight on to the next fork.",
+            "💥 **…usually.** Now and then the chest is a setup and monsters burst out. Win the fight "
+            "and the chest is still yours, with a guaranteed item for everyone who helped.",
+            "🤝 **Give items to each other.** Open your character (the **Character** button) and press "
+            "**🎁 Give an item**. On a run you can hand things from your bag to someone in your party; "
+            "in town, anything to anyone. Uniques stay with whoever found them.",
+        ],
+    },
 ]
 
 
@@ -78,7 +93,7 @@ def should_announce():
 async def announce_updates(bot, database, channels, today=None):
     """Post every announcement not yet published (production only).
 
-    channels maps an entry's "channel" key ("bga", "counting") to a channel ID.
+    channels maps an entry's "channel" key ("bga", "counting", "dungeon") to a channel ID.
     """
     if not should_announce():
         logging.info("📣 Not the production bot; skipping update announcements")

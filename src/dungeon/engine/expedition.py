@@ -1531,6 +1531,48 @@ class Dungeon:
                             f"for the next attempt.")
 
     # --- consumables (instant, between rounds) ------------------------------
+    def give_item(self, user_id, item_id, recipient_id, now):
+        """Hand an item to someone else. On a run: from your bag to a teammate's, in the party with you.
+        In town: from your bag or stash to anyone's stash. Uniques stay with whoever found them."""
+        player = self.player(user_id)
+        item = player.item(item_id) if player else None
+        if not item:
+            return Result(False, "You don't have that.")
+        if item.equipped:
+            return Result(False, "Take it off first: you can't give away what you're wearing.")
+        if item.rarity == "unique":
+            return Result(False, "Uniques are bound to whoever found them.")
+        if recipient_id == user_id:
+            return Result(False, "You already have it.")
+        other = self.player(recipient_id)
+        if not other:
+            return Result(False, "They don't have a character yet. They can make one with `/dungeon`.")
+        label = ch.item_label(self.content, item)
+        if self.inside(user_id):
+            if item.location != "bag":
+                return Result(False, "That's in your stash, back in town. You can give it once you're out.")
+            if not self.inside(recipient_id):
+                return Result(False, f"During a run you can only hand things to someone in the party with you. "
+                                     f"{other.name} isn't in it.")
+            if len(other.bag()) >= self.stats(other)["bag"]:
+                return Result(False, f"{other.name}'s bag is full.")
+            where = "bag"
+        else:
+            if len(other.stash()) >= ch.STASH_SIZE:
+                return Result(False, f"{other.name}'s stash is full.")
+            where = "stash"
+        player.items.remove(item)
+        item.location = where
+        other.add_item(item)
+        ch.add_news(other, f"🎁 {player.name} gave you {label}" + ("." if where == "bag" else " (it's in your stash)."))
+        self._save_player(player)
+        self._save_player(other)
+        if where == "bag":
+            self._log(f"🎁 **{player.name}** hands {label} to **{other.name}**.")
+            self._save()
+        return Result(True, f"🎁 You gave {label} to {other.name}"
+                            + ("." if where == "bag" else ". It's waiting in their stash."))
+
     def use_item(self, user_id, item_id, now):
         player = self.player(user_id)
         item = player.item(item_id) if player else None

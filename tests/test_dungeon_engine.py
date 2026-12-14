@@ -843,6 +843,47 @@ def test_sometimes_the_chest_is_an_ambush():
     assert ex.Expedition.from_dict(d.exp.to_dict()).room.ambush
 
 
+
+def test_giving_items_to_a_teammate():
+    d, store = make(41)
+    for uid in (1, 2, 3):
+        add_player(d, uid)
+    move(d, 1)
+    move(d, 2)  # 1 and 2 are in the party; 3 stays in town
+    giver = store.get_player(1)
+    gift = giver.add_item(ch.roll_item(CONTENT, 1, random.Random(5), consumables=False))
+    gift.location = "bag"
+    store.save_player(giver)
+    worn = next(i for i in giver.items if i.equipped)
+    assert not d.give_item(1, worn.id, 2, T0).ok  # not what you're wearing
+    assert not d.give_item(1, gift.id, 1, T0).ok  # not to yourself
+    assert not d.give_item(1, gift.id, 3, T0).ok  # on a run: only to someone in the party
+    assert not d.give_item(1, gift.id, 99, T0).ok  # nor to someone with no character
+    r = d.give_item(1, gift.id, 2, T0)
+    assert r.ok, r.message
+    giver, taker = store.get_player(1), store.get_player(2)
+    assert all(i.base != gift.base or i.rarity != gift.rarity for i in giver.bag())
+    got = [i for i in taker.bag() if i.base == gift.base]
+    assert got and len({i.id for i in taker.items}) == len(taker.items)  # a fresh id in their kit
+    assert any("gave you" in str(n) for n in taker.news)
+    assert any("hands" in line for line in d.exp.between)
+
+
+def test_giving_in_town_goes_to_the_stash_and_uniques_stay_put():
+    d, store = make(42)
+    add_player(d, 1)
+    add_player(d, 2)
+    p = store.get_player(1)
+    stashed = p.add_item(ch.roll_item(CONTENT, 1, random.Random(6), consumables=False))
+    stashed.location = "stash"
+    unique = ch.roll_unique(CONTENT, p, 1, random.Random(1))
+    unique = p.add_item(unique)
+    unique.location = "stash"
+    store.save_player(p)
+    assert not d.give_item(1, unique.id, 2, T0).ok
+    assert d.give_item(1, stashed.id, 2, T0).ok
+    assert [i.location for i in store.get_player(2).items if i.base == stashed.base] == ["stash"]
+
 def test_odd_finds_never_come_alone():
     d, _ = make(35)
     for floor in (1, 2, 3):
