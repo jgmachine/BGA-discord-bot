@@ -32,12 +32,14 @@ def crowded_room(seed):
         d.exp.room.problems.append(ex.Problem(
             pid=500 + k, kind=kind, ref=REFS[kind], name="A Very Long Monster Name Indeed " * 2, emoji="🎎",
             size=999, timer=3, boss=rng.random() < .2, resolved=rng.random() < .3,
-            stunned=rng.random() < .3, effects={"bleed": 2, "burn": 1} if rng.random() < .5 else {}))
+            stunned=rng.random() < .3, effects={"bleed": 2, "burn": 1} if rng.random() < .5 else {},
+            intent={"kind": rng.choice(["single", "sweep", "windup", "charged", "shield", "summon"]), "target": 1}))
     if rng.random() < .5:  # everything found out: the longest weakness lines
         d.exp.known = {m: {mat.weak: "weak", mat.resist: "resist"} for m, mat in CONTENT.materials.items()}
     for uid in range(1, rng.randint(1, 60)):
         p = ch.new_player(CONTENT, uid, "Ꮇ" * 32, "workshop-hammer", NOW)
         p.hp = rng.randint(1, 40)
+        p.stamina = rng.randint(0, 3)
         if rng.random() < .5:
             p.effects = {"bleed": 2, "daze": 1, "blind": 2, "tangle": 1}
         for _ in range(rng.randint(0, 6)):
@@ -92,6 +94,45 @@ def test_every_message_stays_within_discord_limits():
     asyncio.run(run())
 
 
+def text_of(view):
+    out = []
+    for c in view.walk_children():
+        if isinstance(getattr(c, "content", None), str):
+            out.append(c.content)
+        if getattr(c, "placeholder", None):
+            out.append(c.placeholder)
+        if getattr(c, "label", None):
+            out.append(c.label)
+    return "\n".join(out)
+
+
+def test_the_board_shows_intents_stamina_and_lives_and_the_panel_a_special():
+    async def run():
+        d = ex.Dungeon(CONTENT, ex.MemoryStore(), random.Random(3))
+        d.start_expedition(NOW)
+        d.exp.nodes[d.exp.choices[0]]["kind"] = "fight"
+        d._enter(d.exp.choices[0])
+        p = ch.new_player(CONTENT, 1, "Lemon", "workshop-hammer", NOW)
+        d.store.save_player(p)
+        m = d.open_problems("monster")[0]
+        assert d.set_order(1, "Lemon", f"attack:{m.pid}", NOW).ok
+        m.intent = {"kind": "charged", "target": 1}
+        board = text_of(render.room_layout(d, NOW))
+        assert "huge blow on **Lemon**" in board and "⚡1" in board and "lives" in board
+        panel = text_of(render.orders_panel(d, d.player(1), None, NOW))
+        assert "Smash: needs 2⚡ (you have 1)" in panel and "**Smash** (2⚡)" in panel
+        p = d.player(1)
+        p.stamina = 2
+        d.store.save_player(p)
+        panel = text_of(render.orders_panel(d, d.player(1), None, NOW))
+        assert "🔨 Smash (2⚡) on…" in panel
+        d.exp.room.problems = [m]
+        assert d.set_order(1, "Lemon", f"special:{m.pid}", NOW).ok
+        assert "🔨 Smash on" in text_of(render.room_layout(d, NOW))
+    asyncio.run(run())
+
+
 if __name__ == "__main__":
     test_every_message_stays_within_discord_limits()
+    test_the_board_shows_intents_stamina_and_lives_and_the_panel_a_special()
     print("ALL PASSED")

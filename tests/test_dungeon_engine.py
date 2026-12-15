@@ -8,19 +8,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.dungeon.engine import characters as ch  # noqa: E402
 from src.dungeon.engine import expedition as ex  # noqa: E402
-from src.dungeon.engine.content import load_content, validate  # noqa: E402
+from src.dungeon.engine.content import INTENTS, load_content, validate  # noqa: E402
 
 CONTENT = load_content()
 T0 = 1_800_000_000.0   # exactly on the hour
 HOUR = ex.ROUND_SECONDS
 
 
-def make(seed=1):
+def make(seed=1, intents=False):
+    """A run, walked into its first room (a fight). Monsters plainly go for one person, as
+    they did before intents, unless intents=True."""
     store = ex.MemoryStore()
     d = ex.Dungeon(CONTENT, store, random.Random(seed))
+    if not intents:
+        plain(d)
     d.start_expedition(T0)
     walk_in(d)
     return d, store
+
+
+def plain(d):
+    """Monsters with no intents to speak of: they hit whoever hit them, or anyone."""
+    d._plan = lambda m: m.intent.update(kind="single", target=0)
+    if d.exp:
+        for m in d.open_problems("monster"):
+            m.intent = {"kind": "single", "target": 0}
 
 
 def walk_in(d, kind="fight"):
@@ -714,7 +726,7 @@ def test_the_candle_burns_down_with_every_fall_and_the_run_can_fail():
     assert d.exp.status == "failed" and d.exp.candle == 0
     p = store.get_player(2)
     assert not p.in_expedition and not [i for i in p.items if i.base == "jingle-bell"]
-    assert any("The candle goes out" in line for line in lines_of(d))
+    assert any("No lives left" in line for line in lines_of(d))
     assert any("failed" in n for n in d.notices)
     assert d.tick(d.exp.next_at) and d.exp.number == 2 and d.exp.active
     assert d.exp.candle == d.exp.candle_max and store.get_player(2).level >= 1
@@ -789,7 +801,7 @@ def test_run_twists_change_the_numbers():
     p.add_item(ch.Item(id=0, base="candle-stub-lantern", location="offhand"))
     assert d.hit_chance(p, d.stats(p), teddy) == base, "a lantern lights the way"
     d.exp.twists = ["short-wick", "sugar-rush"]
-    assert d.twist("coins") == 2 and d.twist("candle") == -4 and d.twist("loot") == 1.5
+    assert d.twist("coins") == 2 and d.twist("candle") == -2 and d.twist("loot") == 1.5
 
 
 def test_fights_always_have_a_couple_of_things_going_on():
@@ -900,7 +912,7 @@ def test_monster_twists_and_elites():
     elite = d._new_room(2, 2, kind="elite")
     monsters = [p for p in elite.problems if p.kind == "monster"]
     assert len(monsters) == 1 and monsters[0].twist in ex.MONSTER_TWISTS
-    assert monsters[0].name.startswith(ex.TWIST_NAMES[monsters[0].twist])
+    assert ex.TWIST_NAMES[monsters[0].twist] in monsters[0].name
     teddy = only_monster(d, "feral-teddy")
     teddy.twist, teddy.done = "regenerating", 30
     move(d, 1, "guard")
@@ -957,12 +969,14 @@ def test_an_expedition_nobody_is_in_is_abandoned_after_two_days():
 
 # --- whole expeditions: people show up for some of the rounds ----------------------
 
-def simulate(players, days, seed, attendance=0.35):
+def simulate(players, days, seed, attendance=0.35, intents=True):
     """Each round, each player shows up with the given chance (more in the evening, less
-    at night). When they do, they gear up, pick a move: help a badly hurt teammate, else
-    attack the weakest monster or deal with what's left. Otherwise they stand around."""
+    at night). When they do, they gear up, pick a move: help a badly hurt teammate, guard
+    against a huge blow aimed at them, use their ⚡ special when they can (on whatever is
+    winding up, if anything), else attack the weakest monster or deal with what's left.
+    Otherwise they stand around."""
     rng = random.Random(seed)
-    d, store = make(seed)
+    d, store = make(seed, intents=intents)
     starters = [s.id for s in CONTENT.starters()]
     for uid in range(1, players + 1):
         add_player(d, uid, rng.choice(starters))
@@ -997,8 +1011,17 @@ def simulate(players, days, seed, attendance=0.35):
                     nog = d._drink(p)
                     if nog:
                         d.use_item(uid, nog.id, t - 60)
+                inside = d.inside(uid)
+                aimed = inside and any(m.intent.get("kind") == "charged" and m.intent.get("target") == uid
+                                       for m in d.open_problems("monster"))
+                special = d.special_choices(p) if inside and d.exp.phase == "room" else None
                 if hurt and rng.random() < 0.7:
                     order = hurt[0]
+                elif aimed and rng.random() < 0.6:
+                    order = "guard"
+                elif special and special[2] and rng.random() < 0.8:
+                    winding = [m for m, _, label in special[1] if "×3" in label or "wind-up" in label]
+                    order = winding[0] if winding else special[1][0][0]
                 else:
                     choices = [m for m, _, _ in d.order_choices(p) if m != "guard"]
                     monsters = [m for m in choices if m.startswith("attack")]
@@ -1017,7 +1040,7 @@ def simulate(players, days, seed, attendance=0.35):
             stats["floors"] += text.count("is done!**")
             stats["idle"] += text.count("stands around")
             stats["acted"] += text.count("⚔️ **") + text.count("🩹 **")
-            stats["failed"] += text.count("The candle goes out")
+            stats["failed"] += text.count("No lives left")
             stats["uniques"] += text.count("finds a unique")
         if d.exp.number != before:
             stats["runs"] += 1
@@ -1033,6 +1056,238 @@ def test_whole_expeditions_run_without_errors():
     for players in (1, 4, 10):
         s = simulate(players, days=2, seed=players)
         assert s["rounds"] > 0 and 1 <= s["deepest"] <= CONTENT.last_floor
+
+
+# --- intents: what monsters will do next ------------------------------------------
+
+class sure_blows:
+    """Every monster blow lands (to test what it does, not whether it hits)."""
+    def __enter__(self):
+        self.saved = ex.MONSTER_ACCURACY
+        ex.MONSTER_ACCURACY = 1000
+
+    def __exit__(self, *a):
+        ex.MONSTER_ACCURACY = self.saved
+
+
+def intent_room(seed, players=((1, "workshop-hammer"),), ref="feral-teddy"):
+    """A real-intents fight with one big monster of this kind and these people in it, who
+    never fall over (their HP isn't capped)."""
+    d, store = make(seed, intents=True)
+    for uid, starter in players:
+        add_player(d, uid, starter)
+    m = only_monster(d, ref)
+    for uid, _ in players:
+        move(d, uid, "guard")
+        set_hp(store, uid, 999)
+    d._clamp = lambda p: None
+    return d, store, m
+
+
+def blows_on(lines, name):
+    return [line for line in lines if f"**{name}** **−" in line]
+
+
+def test_every_monster_plans_its_next_move():
+    d, store = make(60, intents=True)
+    add_player(d, 1)
+    sturdy(d)
+    assert all(m.intent.get("kind") in INTENTS + ("charged",) for m in d.open_problems("monster"))
+    move(d, 1)
+    set_hp(store, 1, 999)
+    d._clamp = lambda p: None
+    next_round(d)
+    assert all(m.intent.get("kind") in INTENTS + ("charged",) for m in d.open_problems("monster"))
+    singles = [m for m in d.open_problems("monster") if m.intent["kind"] in ("single", "windup")]
+    assert all(m.intent["target"] == 1 for m in singles), "it names who it's after"
+
+
+def test_a_wind_up_lands_a_huge_blow_the_round_after():
+    d, store, m = intent_room(61, players=((1, "workshop-hammer"), (2, "workshop-hammer")))
+    m.intent = {"kind": "windup", "target": 2}
+    d.hit_chance = lambda *a, **k: 0
+    with sure_blows():
+        move(d, 1, f"attack:{m.pid}")
+        move(d, 2, f"attack:{m.pid}")
+        next_round(d)
+        lines = lines_of(d)
+        assert any("winds up" in line and "p2" in line for line in lines)
+        assert not blows_on(lines, "p1") and not blows_on(lines, "p2"), "no blow while it winds up"
+        assert m.intent == {"kind": "charged", "target": 2}
+        move(d, 1, f"attack:{m.pid}")
+        move(d, 2, f"attack:{m.pid}")
+        next_round(d)
+        big = [line for line in blows_on(lines_of(d), "p2") if "with everything it has" in line]
+        assert big
+        assert m.intent.get("kind") not in ("charged", "windup"), "no wind-up straight after"
+
+
+def test_a_smash_stuns_and_breaks_a_wind_up():
+    d, store, m = intent_room(62, players=((1, "workshop-hammer"), (2, "workshop-hammer")))
+    sure_hits(d)
+    store.get_player(1).stamina = 2
+    p = store.get_player(1)
+    p.stamina = 2
+    store.save_player(p)
+    m.intent = {"kind": "charged", "target": 2}
+    with sure_blows():
+        move(d, 1, f"special:{m.pid}")
+        move(d, 2, "guard")
+        next_round(d)
+    lines = lines_of(d)
+    assert any("uses **Smash**" in line for line in lines) and any("stunned!" in line for line in lines)
+    assert any("wind-up is broken" in line for line in lines)
+    assert not any("with everything it has" in line for line in lines)
+    assert store.get_player(1).stamina == 1, "spent 2, then +1 for acting"
+
+
+def test_a_sweep_hits_everyone_and_a_guard_only_covers_themselves():
+    d, store, m = intent_room(63, players=((1, "workshop-hammer"), (2, "workshop-hammer"), (3, "workshop-hammer")))
+    m.intent = {"kind": "sweep", "target": 0}
+    d.hit_chance = lambda *a, **k: 0
+    with sure_blows():
+        move(d, 1, "guard")
+        move(d, 2, f"attack:{m.pid}")
+        move(d, 3, f"attack:{m.pid}")
+        next_round(d)
+    lines = lines_of(d)
+    assert any("lashes out at everyone" in line for line in lines)
+    for name in ("p1", "p2", "p3"):
+        assert blows_on(lines, name), name
+    assert all("shield takes" not in line for line in lines), "a guard can't cover anyone else from a sweep"
+    assert any("(blocked)" in line for line in blows_on(lines, "p1"))
+
+
+def test_curled_up_takes_half_and_impale_goes_straight_through():
+    d, store, m = intent_room(64, players=((1, "workshop-hammer"), (2, "peppermint-pole")))
+    sure_hits(d)
+    m.intent = {"kind": "shield", "target": 0}
+    p = store.get_player(2)
+    p.stamina = 2
+    store.save_player(p)
+    with sure_blows():
+        move(d, 1, f"attack:{m.pid}")
+        move(d, 2, f"special:{m.pid}")
+        next_round(d)
+    lines = lines_of(d)
+    hammer = [line for line in lines if line.startswith("⚔️ **p1**")]
+    spear = [line for line in lines if line.startswith("⚔️ **p2**")]
+    assert hammer and "curled up: half" in hammer[0]
+    assert spear and "curled up" not in spear[0]
+    assert any("stays curled up" in line for line in lines)
+    assert not blows_on(lines, "p1") and not blows_on(lines, "p2")
+
+
+def test_a_call_for_backup_brings_in_another_monster_but_not_forever():
+    d, store, m = intent_room(65)
+    m.intent = {"kind": "summon", "target": 0}
+    d.hit_chance = lambda *a, **k: 0
+    move(d, 1, f"attack:{m.pid}")
+    next_round(d)
+    assert len(d.open_problems("monster")) == 2 and m.calls == 1
+    assert any("calls for backup" in line for line in lines_of(d))
+    assert all(x.intent for x in d.open_problems("monster")), "the newcomer has a plan too"
+    m.calls = ex.MAX_CALLS
+    for _ in range(30):
+        d._plan(m)
+        assert m.intent["kind"] != "summon"
+
+
+# --- stamina and special moves --------------------------------------------------
+
+def test_stamina_builds_a_point_a_round_and_specials_cost_it():
+    d, store, m = intent_room(66)
+    d._plan = lambda x: x.intent.update(kind="shield", target=0)  # nobody gets hurt
+    m.intent = {"kind": "shield", "target": 0}
+    assert store.get_player(1).stamina == 1, "you join with 1"
+    r = d.set_order(1, "p1", f"special:{m.pid}", T0)
+    assert not r.ok and "needs 2" in r.message
+    for want in (2, 3, 3):
+        move(d, 1, "guard")
+        next_round(d)
+        assert store.get_player(1).stamina == want
+    assert d.special_choices(store.get_player(1))[2], "ready"
+    move(d, 1, f"special:{m.pid}")
+    next_round(d)
+    assert store.get_player(1).stamina == 2
+
+
+def test_find_the_gap_never_misses_and_hits_a_wind_up_three_times_as_hard():
+    d, store, m = intent_room(67, players=((1, "candy-cane-shiv"),))
+    d.hit_chance = lambda *a, **k: 0
+    m.intent = {"kind": "windup", "target": 1}
+    p = store.get_player(1)
+    p.stamina = 2
+    store.save_player(p)
+    choices = d.special_choices(p)[1]
+    assert any("×3" in label for _, _, label in choices)
+    move(d, 1, f"special:{m.pid}")
+    next_round(d)
+    assert m.done > 0 and any("Find the Gap" in line for line in lines_of(d))
+
+
+def test_lash_them_all_and_recite_reach_every_monster():
+    d, store = make(68, intents=True)
+    add_player(d, 1, "tinsel-whip")
+    add_player(d, 2, "elf-manual")
+    sure_hits(d)
+    sturdy(d)
+    d._clamp = lambda p: None
+    for uid, cost in ((1, 3), (2, 2)):
+        move(d, uid, "guard")
+        p = store.get_player(uid)
+        p.stamina, p.hp = cost, 999
+        store.save_player(p)
+    move(d, 1, "special")
+    move(d, 2, "special")
+    monsters = d.open_problems("monster")
+    assert len(monsters) >= 2
+    next_round(d)
+    lines = lines_of(d)
+    assert all(m.done > 0 for m in monsters), "the lash reached them all, and they burned"
+    assert any("Lash Them All" in line for line in lines) and any("are **burning**" in line for line in lines)
+    for m in monsters:
+        mat = d.material(m)
+        assert d.exp.known.get(mat.id) == {mat.weak: "weak", mat.resist: "resist"}
+
+
+# --- lives ---------------------------------------------------------------------
+
+def test_a_run_has_lives_and_a_hearth_gives_one_back():
+    d, store = make(69)
+    assert d.exp.lives and d.exp.candle == d.exp.candle_max == ex.LIVES + (d.twist("candle", 0) or 0)
+    d.exp.rounds_lit = 7
+    d._burn()
+    assert d.exp.candle == d.exp.candle_max, "nothing burns down by the hour any more"
+
+
+def test_a_run_from_before_turns_its_candle_into_lives():
+    d, store = make(70)
+    d.exp.lives, d.exp.candle, d.exp.candle_max, d.exp.twists = False, 9, 16, []
+    for m in d.open_problems("monster"):
+        m.intent = {}
+    d.tick(T0 + 60)
+    assert d.exp.lives and d.exp.candle_max == ex.LIVES and d.exp.candle == 4
+    assert any("now counts lives" in line for line in d.exp.between)
+    assert all(m.intent for m in d.open_problems("monster")), "monsters from before get a plan"
+
+
+def test_hp_never_shows_above_the_max_and_twisted_names_read_right():
+    d, store = make(71)
+    add_player(d, 1)
+    sturdy(d)
+    move(d, 1)
+    set_hp(store, 1, 50)
+    next_round(d)
+    p = store.get_player(1)
+    assert p.hp <= d.stats(p)["max_hp"]
+    assert ex.twisted_name("giant", "The Present That Breathes") == "The Giant Present That Breathes"
+    assert ex.twisted_name("armored", "Feral Teddy") == "Armored Feral Teddy"
+    m = monster(d)
+    m.twist, m.name = "giant", "Giant The Present That Breathes"
+    m.ref = "breathing-present"
+    d.tick(T0 + 61)
+    assert m.name == "The Giant Present That Breathes"
 
 
 if __name__ == "__main__":

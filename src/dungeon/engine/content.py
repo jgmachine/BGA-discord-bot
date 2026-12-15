@@ -16,6 +16,9 @@ MOD_KEYS = {"might", "agility", "wits", "vitality", "damage", "armor", "hp", "cr
             "heal", "coins", "xp", "loot", "warmth", "stun", "bag", "aim"}
 POWERS = {"flinch", "sure-hands", "reveal", "keep-half", "crush-heal"}
 ROOM_KINDS = ("fight", "elite", "treasure", "hearth", "odd", "boss")
+# What a monster can plan to do next round (its intent), and how often by default.
+INTENTS = ("single", "sweep", "windup", "shield", "summon")
+DEFAULT_INTENTS = {"single": 55, "sweep": 15, "windup": 15, "shield": 15}
 TWIST_KEYS = {"name", "emoji", "text", "aim", "flame", "monster_damage", "monster_hp", "loot", "coins", "xp",
               "candle", "hearth", "relight", "rooms", "lantern_aim"}
 
@@ -39,6 +42,7 @@ class MonsterDef:
     material: str = None     # materials.yaml: what it's weak to and resists
     evasion: int = 0         # % off everyone's chance to hit it
     inflicts: dict = field(default_factory=dict)  # effect -> % chance per hit
+    intents: dict = field(default_factory=dict)   # intent -> weight (default DEFAULT_INTENTS)
 
 
 @dataclass(frozen=True)
@@ -154,7 +158,8 @@ def _load(name, base):
 def load_content(base=CONTENT_DIR):
     monsters = {
         mid: MonsterDef(id=mid, floors=tuple(m.pop("floors")), damage=tuple(m.pop("damage")),
-                        inflicts=dict(m.pop("inflicts", None) or {}), **m)
+                        inflicts=dict(m.pop("inflicts", None) or {}),
+                        intents=dict(m.pop("intents", None) or DEFAULT_INTENTS), **m)
         for mid, m in _load("monsters.yaml", base).items()
     }
     materials = {mid: MaterialDef(id=mid, **m) for mid, m in _load("materials.yaml", base).items()}
@@ -208,6 +213,8 @@ def validate(content):
             problems.append(f"monster {m.id}: unknown material {m.material}")
         if not set(m.inflicts) <= set(EFFECTS):
             problems.append(f"monster {m.id}: unknown effects {set(m.inflicts) - set(EFFECTS)}")
+        if not set(m.intents) <= set(INTENTS) or not any(m.intents.get(k) for k in ("single", "sweep")):
+            problems.append(f"monster {m.id}: intents must be from {INTENTS} and include single or sweep")
     for mat in content.materials.values():
         if not {mat.weak, mat.resist} <= set(DAMAGE_TYPES) or mat.weak == mat.resist:
             problems.append(f"material {mat.id}: bad weak/resist")

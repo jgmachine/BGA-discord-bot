@@ -12,14 +12,14 @@ from .engine.expedition import EFFECT_ICONS, EFFECT_WORDS, ROOM_KINDS
 ZONE_COLORS = {"toy-workshop": 0xB3261E}
 STATUS_TITLES = {
     "victory": "🏆 Run #{n} is victorious!",
-    "failed": "🌑 Run #{n} failed: the candle went out",
+    "failed": "🌑 Run #{n} failed: no lives left",
     "abandoned": "🕸️ Run #{n} was abandoned",
 }
 KIND_TEXT = {  # what each kind of room on the map holds, for the crossroads
     "fight": "monsters, maybe a lock or a trap",
     "elite": "one tough monster with a twist. Sure loot, and sometimes a unique",
     "treasure": "a chest: something for everyone inside, no fight. Usually",
-    "hearth": "a warm fire: everyone heals and the candle is relit a little",
+    "hearth": "a warm fire: everyone heals and gets their ⚡ back, and the party gets a life back",
     "odd": "something strange to poke at. It might bless you, or not",
     "boss": "the end of the run",
     "hidden": "nobody knows until you walk in",
@@ -53,6 +53,22 @@ MAX_PARTY_LINES = 12
 TEXT_LIMIT = 3900   # Discord allows 4000 characters across a V2 message; keep a margin
 
 
+def intent_text(d, p):
+    """What a monster will do next round, as the board shows it."""
+    it = p.intent or {}
+    kind = it.get("kind")
+    who = d.player(it["target"]) if it.get("target") else None
+    name = f"**{who.name}**" if who and who.user_id in d.exp.members else "someone"
+    return {
+        "single": f"> 🎯 **Next:** goes for {name}",
+        "sweep": "> 🌊 **Next:** hits **everyone** *(a guard only covers themselves)*",
+        "windup": f"> ⏳ **Next:** winds up a huge blow on {name} for the round after *(a stun breaks it)*",
+        "charged": f"> 💥 **Next: a huge blow on {name}!** *Stun it, guard them, or finish it first*",
+        "shield": "> 🛡️ **Next:** curls up: no attack, and hits on it do half *(Impale goes through)*",
+        "summon": "> 📯 **Next:** calls for backup",
+    }.get(kind, "")
+
+
 def weakness_text(d, p):
     """'tin · weak to 🔨 · resists ❔': what the server has found out about a monster."""
     mat = d.material(p)
@@ -73,8 +89,9 @@ def problem_text(d, p):
         tag = " · **BOSS**" if p.boss else ""
         marks = (["😵 dazed"] if p.stunned else []) + [f"{EFFECT_ICONS[e]} {EFFECT_WORDS[e]}" for e in p.effects]
         marks = (" · " + " · ".join(marks)) if marks else ""
+        plan = intent_text(d, p)
         return (f"{p.emoji} **{p.name}**{tag}{marks}\n-# {weakness_text(d, p)}\n"
-                f"`{bar(left, need, 10)}` {left}/{need}")
+                f"`{bar(left, need, 10)}` {left}/{need}" + (f"\n{plan}" if plan else ""))
     if p.resolved:
         outcome = {"lock": "opened", "trap": "disarmed", "odd": "investigated"}.get(
             p.kind, "went off!" if p.failed else "wrangled")
@@ -119,9 +136,9 @@ def room_files(d):
 
 
 def run_line(d):
-    """'🕯️ 9 of 16 flames · 🌑 Power cut': the candle and the run's twists."""
+    """'🕯️ 4 of 6 lives · 🌑 Power cut': the party's lives and the run's twists."""
     exp = d.exp
-    parts = [f"🕯️ **{exp.candle}** of {exp.candle_max} flames"]
+    parts = [f"🕯️ **{exp.candle}** of {exp.candle_max} lives"]
     for tid in exp.twists:
         tw = d.content.twists.get(tid)
         if tw:
@@ -252,8 +269,9 @@ def party_text(d, now, max_lines=MAX_PARTY_LINES):
             order = d.order_of(p.user_id)
             mark = "✅" if order else "💤"
             marks = "".join(f" {EFFECT_ICONS[e]}" for e in p.effects)
-            lines.append(f"{mark} **{p.name}** · Lv{p.level} · `{bar(max(0, p.hp), s['max_hp'], 5)}` "
-                         f"{max(0, p.hp)}/{s['max_hp']}{marks} · {d.order_label(order)}")
+            hp = max(0, min(p.hp, s["max_hp"]))
+            lines.append(f"{mark} **{p.name}** · Lv{p.level} · `{bar(hp, s['max_hp'], 5)}` "
+                         f"{hp}/{s['max_hp']} · ⚡{p.stamina}{marks} · {d.order_label(order, p)}")
         if len(party) > max_lines:
             lines.append(f"-# …and {len(party) - max_lines} more")
     else:
@@ -323,7 +341,8 @@ def orders_panel(d, player, message, now):
         status.append(f"⏳ **Round {exp.round_no + 1}** <t:{nxt}:R> *(<t:{nxt}:t>)*")
     icon, word = ch.DAMAGE_TYPES[s["dtype"]]
     if inside:
-        status.append(f"❤️ **{max(0, player.hp)}/{s['max_hp']}** HP · 🎒 {len(bag)}/{s['bag']}"
+        status.append(f"❤️ **{max(0, min(player.hp, s['max_hp']))}/{s['max_hp']}** HP · ⚡ **{player.stamina}**/"
+                      f"{ch.STAMINA_MAX} · 🎒 {len(bag)}/{s['bag']}"
                       + (f" · 🪙 {player.run_coins} carried" if player.run_coins else ""))
         status.append(f"{icon} Your weapon does **{word}** damage · 🎯 {s['accuracy']}% to hit an easy target")
         for e in player.effects:
@@ -332,13 +351,16 @@ def orders_panel(d, player, message, now):
                              "blind": ": your aim is worse. A bandage wipes it off.",
                              "tangle": ": worse aim and no dodging next round."}[e])
         if order:
-            status.append(f"✅ **Your move:** {d.order_label(order)}. You can still change it.")
+            status.append(f"✅ **Your move:** {d.order_label(order, player)}. You can still change it.")
         elif exp.phase == "crossroads":
             status.append("🚪 **The way forks.** Vote for a path below (or bandage someone). The doors open "
                           "on the hour.")
         else:
             status.append("⚠️ **No move picked yet.** If you don't pick one, you'll just stand there, "
                           "and monsters can still hit you.")
+        sp = d.special(player)
+        status.append(f"{sp['emoji']} **{sp['name']}** ({sp['cost']}⚡): {sp['text']} "
+                      f"*You get +1⚡ each round you act.*")
         if d.rookie_gap(player):
             status.append("🍀 Rookie's luck: you hit harder and have more HP on this floor.")
     elif recovering:
@@ -360,6 +382,23 @@ def orders_panel(d, player, message, now):
                 style = discord.ButtonStyle.success if move == order else discord.ButtonStyle.secondary
                 row.add_item(_button(f"dgn:o:{move}", emoji, label[:80], style, disabled=bool(recovering)))
             box.add_item(row)
+        special = d.special_choices(player) if inside and exp.phase == "room" else None
+        if special and not recovering:
+            sp, options, ready = special
+            if not ready:
+                box.add_item(discord.ui.ActionRow(discord.ui.Select(
+                    custom_id="dgn:s", disabled=True, options=[discord.SelectOption(label="-", value="-")],
+                    placeholder=f"{sp['emoji']} {sp['name']}: needs {sp['cost']}⚡ (you have {player.stamina})")))
+            elif len(options) == 1 and not sp["target"]:
+                move = options[0][0]
+                style = discord.ButtonStyle.success if move == order else discord.ButtonStyle.primary
+                box.add_item(discord.ui.ActionRow(_button(f"dgn:o:{move}", sp["emoji"],
+                                                          f"{sp['name']} ({sp['cost']}⚡)", style)))
+            else:
+                box.add_item(discord.ui.ActionRow(discord.ui.Select(
+                    custom_id="dgn:s", placeholder=f"{sp['emoji']} {sp['name']} ({sp['cost']}⚡) on…", options=[
+                        discord.SelectOption(label=label[:100], emoji=emoji, value=move, default=move == order)
+                        for move, emoji, label in options[:25]])))
         helps = d.help_choices(player)[:25]
         if helps and not recovering:
             select = discord.ui.Select(custom_id="dgn:h", placeholder="🩹 Help a teammate…", options=[
@@ -393,7 +432,7 @@ def map_view(d):
     key = " · ".join(f"{e} {label}" for k, (e, label) in ROOM_KINDS.items())
     lines = [f"-# {key}",
              "-# 🔴 the way you came · ✔️ cleared · faded: out of reach · 🕯️ where the party is",
-             "-# The candle burns down every few hours, and every fall puts out a flame. When it's out, "
+             "-# 🕯️ The party's lives: every fall costs one, and a hearth gives one back. When they're gone, "
              "the run is over and the workshop draws a new map."]
     twists = twist_text(d)
     box.add_item(discord.ui.TextDisplay("\n".join(lines) + (f"\n{twists}" if twists else "")))

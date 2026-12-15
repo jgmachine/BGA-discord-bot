@@ -58,18 +58,25 @@ ANNOUNCEMENTS = [
         ],
     },
     {
-        "id": "2026-12-13-dungeon-chests-and-gifts",
-        "date": "2026-12-13",
+        "id": "2026-12-14-dungeon-fights-with-choices",
+        "date": "2026-12-14",
         "channel": "dungeon",
-        "title": "Quicker chests, and gifts for your party",
+        "title": "Fights with choices, lives, quicker chests and gifts",
         "lines": [
-            "🎁 **Treasure rooms open on the spot.** No more picking locks for hours: walk in and "
-            "everyone inside gets coins and an item, then it's straight on to the next fork.",
-            "💥 **…usually.** Now and then the chest is a setup and monsters burst out. Win the fight "
-            "and the chest is still yours, with a guaranteed item for everyone who helped.",
-            "🤝 **Give items to each other.** Open your character (the **Character** button) and press "
-            "**🎁 Give an item**. On a run you can hand things from your bag to someone in your party; "
-            "in town, anything to anyone. Uniques stay with whoever found them.",
+            "👀 **Monsters show what they'll do next round**, right on the board: go for someone by name, "
+            "🌊 hit everyone, ⏳ wind up a huge blow, 🛡️ curl up, or 📯 call for backup. Plan around it: guard "
+            "whoever's about to get flattened, or stop it first.",
+            "⚡ **Stamina and special moves.** You build up to 3⚡, one a round you act, and your weapon "
+            "has a special that spends it: 🔨 Smash stuns (and breaks a wind-up), 🗡️ Find the Gap never "
+            "misses and hits a wind-up three times as hard, 〰️ Lash Them All hits every monster, "
+            "🪡 Impale goes straight through armor and a curled-up guard, 📖 Recite sets them all on fire. "
+            "Pick it from **⚔️ Pick your move**.",
+            "🕯️ **The candle is now just lives.** Each run has 6: a fall costs one, a hearth gives one "
+            "back, and when they're gone the run is over. Nothing burns down by the hour any more.",
+            "🎁 **Treasure rooms open on the spot**: everyone inside gets coins and an item, and it's "
+            "straight on to the next fork. Now and then it's an ambush, though.",
+            "🤝 **Give items to each other**: **🎒 Character** → **🎁 Give an item**. On a run, to someone "
+            "in your party; in town, to anyone. Uniques stay with whoever found them.",
         ],
     },
 ]

@@ -176,15 +176,16 @@ spot anyone has found.
   loot, 35% chance of a unique for one helper), 🎁 treasure (opens on the way in, Slay the
   Spire style: double coins and a better item for everyone inside, no round spent; 15–25% of
   the time, by floor, it's an ambush: a fight first, then sure loot and double coins),
-  🔥 hearth (heal 60%, clear effects, relight 2 flames; no fight), ❓ odd find (one poke: an
-  item, a unique, a stat point, flames, a party heal, a nasty surprise or an ambush) and 👑 boss.
+  🔥 hearth (heal 60%, clear effects, full ⚡, a life back; no fight), ❓ odd find (one poke: an
+  item, a unique, a stat point, a life, a party heal, a nasty surprise or an ambush) and 👑 boss.
   A quarter of rooms past the first step are ❔ until someone walks in.
 - **Crossroads.** Every floor opens on a fork, and so does every room with two ways on. The
   party gets the round (an hour) to vote with their move (`go:<node>`); voting joins you. Most
   votes wins, a tie is a coin flip, no votes and the lights pick. Bandages work; nothing attacks.
-- **The candle.** 16 flames. It burns one every 8 rounds, a fall puts one out, a wipe two more.
-  At zero the run fails: everyone inside loses their bag, and a new run opens after the usual
-  countdown.
+- **Lives** (🕯️, stored as `candle`). 6 per run (short wick: 4). A fall costs one, a hearth
+  gives one back. At zero the run fails: everyone inside loses their bag, and a new run opens
+  after the usual countdown. Nothing burns down by the hour any more (the candle used to: 16
+  flames, one every 8 rounds; a run from then converts in proportion on the first tick).
 - **Twists** (twists.yaml): one per run, sometimes two (power cut, frozen pipes, sugar rush,
   overstock, short wick, kind elves, night shift). Monsters in fights can roll armored, frenzied,
   regenerating, gilded (gold material: a new weakness) or giant.
@@ -199,6 +200,41 @@ spot anyone has found.
 Balance (simulated, 10 days, people showing up 35–60% of hours): solo and pairs burn out on
 floors 1–2; four casual players win about one run in sixteen; four keen players win from about
 their third run on.
+
+## Fights with choices: intents and stamina (phase 1)
+
+Slay the Spire's lesson without its deck: show what the enemy will do, and give each person a
+resource to spend on an answer. Gear decides your answer, so loot (and gifting it) is the
+deck-building.
+
+- **Intents.** At the end of every round each monster plans the next one, and the board shows
+  it under the monster. Weights per monster in monsters.yaml (`intents:`), default single 55,
+  sweep 15, windup 15, shield 15.
+  - 🎯 **single:** goes for a named person (all its blows that round).
+  - 🌊 **sweep:** hits everyone standing, about 1.5 blows' worth shared out (at most 0.6 a
+    person). A guard only covers themselves.
+  - ⏳ **windup** → 💥 **charged:** a round winding up (no attack), then a 2× blow on the named
+    person. Two rounds of warning. A stun breaks it; a guard can still soak it.
+  - 🛡️ **shield:** curls up: no attack, and hits on it do half (Impale goes through).
+  - 📯 **summon:** a half-size monster of the floor joins, once per monster, up to 4 in a room.
+  - Not the same trick twice running (shield, summon, a wind-up right after landing one).
+- **Stamina ⚡.** 0–3 a person. Join a fight with 1; +1 each round you act (and at a fork);
+  a hearth fills it; it's gone when you leave the floor.
+- **Specials** (characters.py `SPECIALS`), one per weapon family, picked from a dropdown on the
+  panel (greyed out until you can afford it):
+  - 🔨 hammer **Smash** (2): +50% damage, +20 aim, stuns (a boss only loses a wind-up).
+  - 🗡️ dagger **Find the Gap** (2): never misses; ×3 on something winding up, ×1.5 otherwise.
+  - 〰️ whip **Lash Them All** (3): 70% of a hit on every monster.
+  - 🪡 spear **Impale** (2): +50% damage, +20 aim, ignores armor and a curled-up guard.
+  - 📖 tome **Recite** (2): every monster burns for 3 rounds, and their weak spots are revealed.
+  - 👊 unarmed **Haymaker** (2): double damage, +20 aim.
+
+Balance with intents and specials (simulated like above, the bots guarding against a huge blow
+aimed at them and using specials when they can): about the same as before for casual groups,
+better for groups that show up (four keen players: ~3.8 wins in 10 days; six at 50%: ~3).
+
+Phase 2 (not built): breakable parts on elites and bosses, and specials from off-hands and
+uniques.
 
 ## Characters: no classes
 

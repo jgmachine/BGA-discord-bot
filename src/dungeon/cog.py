@@ -272,13 +272,13 @@ class DungeonCog(commands.Cog):
             else:
                 await interaction.response.send_message(view=view, files=files, ephemeral=True)
             return
-        in_panel = cid.startswith(("dgn:o:", "dgn:pu:")) or cid == "dgn:h"
+        in_panel = cid.startswith(("dgn:o:", "dgn:pu:")) or cid in ("dgn:h", "dgn:s")
         async with self.lock:
             if d.player(user.id) is None:
                 result = None
             elif cid.startswith("dgn:o:"):
                 result = d.set_order(user.id, user.display_name, cid[len("dgn:o:"):], now)
-            elif cid == "dgn:h":  # the "help a teammate" dropdown
+            elif cid in ("dgn:h", "dgn:s"):  # the "help a teammate" and ⚡ special dropdowns
                 result = d.set_order(user.id, user.display_name, interaction.data["values"][0], now)
             elif cid.startswith("dgn:pu:"):
                 result = d.use_item(user.id, int(cid[len("dgn:pu:"):]), now)
