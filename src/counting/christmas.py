@@ -23,6 +23,7 @@ SEASON_END = date(2027, 1, 1)
 CORRECT_REACTIONS = ("🎄", "🎁")
 WRONG_REACTION = "🪨"
 WIN_SHOUT = "🦢 **HO-nk Ho-nk HO-nk!** We have a winner!"
+EGG, HATCHED, DUD = "🥚", "🐣", "🍳"
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class DayRules:
     emoji_rule: tuple = ()    # (multiple, emoji) the message must include
     french_multiple: int = 0  # day 3: these multiples must be typed in French
     others_between: int = 1   # people who must count before you can again
+    eggs: bool = False        # day 3: counts lay eggs; tap your own to hatch a hidden number
 
 
 DAYS = {
@@ -49,8 +51,9 @@ DAYS = {
     2: DayRules("second", "two turtle doves", "turtle doves", "🕊️",
                 "🕊️ **Two hidden numbers** every round, so two winners!", targets=2),
     3: DayRules("third", "three French hens", "French hens", "🐔",
-                "🐔 **Multiples of 3 must be typed in French**: *zéro, trois, six, neuf…* "
-                "(other numbers as usual).", french_multiple=3),
+                "🥚 **Every count lays an egg.** Tap the 🥚 on **your own** number to hatch "
+                "it: three of them hide a hen! The round goes on until all three hatch.",
+                targets=3, eggs=True),
     4: DayRules("fourth", "four calling birds", "calling birds", "🐦",
                 "🐦 At every multiple of 10, the **birds call out** whether the hidden "
                 "number is near.", hints=True),
@@ -131,6 +134,7 @@ class Round:
     targets: list = field(default_factory=list)
     pear: int = None
     recent: list = field(default_factory=list)  # latest counters, newest last
+    eggs: dict = field(default_factory=dict)  # egg days: {message id: [user id, number]}
 
     @property
     def rules(self):
@@ -152,6 +156,8 @@ def new_round(day, target_max, rng=random):
     rules = rules_for(day)
     # The opening number is never hidden: that would be a free win.
     pool = [n for n in reachable(rules, target_max)[1:] if n % rules.target_multiple == 0]
+    if rules.eggs:
+        pool = pool[:-1]  # the coop closes on the top number: no time to hatch it
     count = min(rules.targets, len(pool))
     targets = sorted(rng.sample(pool, count))
     pear = None
@@ -247,6 +253,29 @@ def rule_problem(rules, number, extra, in_french):
         if number % multiple == 0 and emoji not in extra:
             return f"{emoji} Multiples of {multiple} need a {emoji} today! Try `{number} {emoji}`."
     return None
+
+
+def egg_change_text(start):
+    """Posted once on Day 3 when the egg rule replaced the French rule."""
+    return "\n".join([
+        "🐔 **Change of plans: no more French!** Today's rule is now:",
+        f"{EGG} **Every count lays an egg.** Tap the {EGG} on **your own** number to hatch it.",
+        f"{HATCHED} Three eggs hide a French hen: hatch one to win **three French hens** "
+        "(3 gifts). Everything else is just breakfast " + DUD + ".",
+        "🪺 The round keeps going until all three hens hatch. If the count reaches 100 "
+        "first, the coop closes and any unhatched hens are lost.",
+        "",
+        f"🔔 Fresh round with the new rule: start counting at **{start}**!",
+    ])
+
+
+def coop_closed_text(lost, start):
+    """The count reached the top with hens still in their eggs."""
+    where = ", ".join(str(n) for n in sorted(lost))
+    hens = f"{len(lost)} hen{'s' if len(lost) != 1 else ''}"
+    return (f"🪺 **The coop closes!** {hens} never hatched (hiding at {where}). "
+            f"Tap the {EGG} on your own numbers next time!\n"
+            f"🔔 New round: start counting at **{start}**!")
 
 
 def bird_hint(number, targets):

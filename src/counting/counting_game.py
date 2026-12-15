@@ -260,10 +260,10 @@ class CountingGame(commands.Cog):
         return f"🏅 **New badge:** {christmas.DAYS[day].emoji} ({have} of {christmas.EVENT_DAYS})"
 
     async def _event_view(self, new_round=None):
-        """The 12 Days board: badges and gifts up front, all-time wins in the background."""
+        """The 12 Days board: most gifts first, then badges, all-time wins in the background."""
         badges = self.database.badges()
         standings = self.database.season_standings(200)
-        standings.sort(key=lambda r: (-len(badges.get(r[0], ())), -r[1]))  # badges, then gifts
+        standings.sort(key=lambda r: (-r[1], -len(badges.get(r[0], ()))))  # gifts, then badges
         top_rows = standings[:boards.MAX_LINES]
         names = await self._names([uid for uid, _, _, _ in top_rows])
         collectors = [(name, badges.get(uid, set()), gifts)
@@ -331,6 +331,93 @@ class CountingGame(commands.Cog):
         await message.channel.send(text)
         if christmas.day_number():
             self.database.add_stat("mistakes")
+
+    async def _win(self, user, channel, number, rules, festive_day, hatched=False):
+        """Someone found a hidden number: gifts, celebration, and a new round once
+        every hidden number of this round is found."""
+        self.round.targets.remove(number)
+        self._record_win(user.id)
+        badge = self._badge_note(user.id, festive_day) if festive_day else ""
+        if festive_day:
+            self.database.add_stat("wins")
+            self.database.add_gift(user.id, festive_day, festive_day)
+        round_over = not self.round.targets
+        if round_over:
+            # Start the next round now, before the celebration posts: numbers typed
+            # meanwhile can't continue the finished round. The winner can't start it.
+            late = (self.current_count + rules.step, time.monotonic() + 15)
+            self.last_counter = user.id
+            self._start_new_round()
+            self.late = late
+        else:
+            self.target_number = self.round.targets[0]
+            self._save_game_state()
+        await channel.send(
+            christmas.winner_gif(festive_day) if self._festive()
+            else self._get_random_goose_gif()
+        )
+        # One message for the celebration (fewer posts, less lag)
+        lines = [f"{christmas.HATCHED} **{number} hatched a French hen!**"] if hatched else []
+        lines += [
+            christmas.WIN_SHOUT if self._festive() else "🦢 HONK HONK! We have a winner!",
+            f"Congratulations {user.mention}, you are now the holder of the Silly Goose! 🎉",
+        ]
+        if festive_day:
+            total = self.database.gift_total(user.id)
+            lines.append(f"🎁 You receive **{christmas.DAYS[festive_day].gift_line}**! "
+                         f"({christmas.gifts_so_far(total)})")
+            if badge:
+                lines.append(badge)
+        streak = self.database.player_score(user.id)[1]
+        streak_msg = (christmas.festive_streak(streak, user.name)
+                      if self._festive()
+                      else self._get_streak_message(streak, user.name))
+        if streak_msg:
+            lines.append(streak_msg)
+        if not round_over:
+            left = len(self.round.targets)
+            if rules.eggs:
+                lines.append(f"{christmas.EGG} {left} more hen{'s' if left > 1 else ''} still in "
+                             f"{'their eggs' if left > 1 else 'its egg'}. Keep counting, and tap "
+                             f"the {christmas.EGG} on your own numbers!")
+            else:
+                lines.append(f"🪿 {left} more hidden number{'s' if left > 1 else ''} this round. Keep counting!")
+        await channel.send("\n".join(lines))
+        if round_over:
+            board = await self._board(
+                f"🔔 **New round starting!** I'm a computer, so start at **{self._start_value()}**!")
+            await channel.send(view=board, allowed_mentions=discord.AllowedMentions.none())
+
+    async def _close_coop(self, channel, rules):
+        """Egg days: the count reached the top with hens unhatched. New round."""
+        lost = list(self.round.targets)
+        late = (self.current_count + rules.step, time.monotonic() + 15)
+        self.last_counter = None  # nobody won, so anyone may start the next round
+        self._start_new_round()
+        self.late = late
+        await channel.send(christmas.coop_closed_text(lost, self._start_value()))
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_add(self, payload):
+        """Egg days: tapping the egg on your own number hatches it."""
+        if (payload.channel_id != self.config.counting_channel_id
+                or str(payload.emoji) != christmas.EGG):
+            return
+        egg = self.round.eggs.get(str(payload.message_id))
+        if not egg or egg[0] != payload.user_id:
+            return
+        del self.round.eggs[str(payload.message_id)]
+        number = egg[1]
+        channel = self._channel()
+        message = channel.get_partial_message(payload.message_id)
+        if number in self.round.targets:
+            user = payload.member or await self.bot.fetch_user(payload.user_id)
+            await message.add_reaction(christmas.HATCHED)
+            await self._win(user, channel, number, self.round.rules, christmas.day_number(),
+                            hatched=True)
+        else:
+            self._save_game_state()
+            await message.add_reaction(christmas.DUD)
 
     @commands.Cog.listener()
     async def on_message(self, message):
@@ -404,58 +491,22 @@ class CountingGame(commands.Cog):
                     + (f"\n{badge}" if badge else "")
                 )
 
-        if number in self.round.targets:
-            self.round.targets.remove(number)
-            self._record_win(message.author.id)
-            badge = self._badge_note(message.author.id, festive_day) if festive_day else ""
-            if festive_day:
-                self.database.add_stat("wins")
-                self.database.add_gift(message.author.id, festive_day, festive_day)
-            round_over = not self.round.targets
-            if round_over:
-                # Start the next round now, before the celebration posts: numbers typed
-                # meanwhile can't continue the finished round. last_counter stays the
-                # winner, so they can't start it.
-                self._start_new_round()
-                self.late = (number + rules.step, time.monotonic() + 15)
-            else:
-                self.target_number = self.round.targets[0]
-                self._save_game_state()
-            await message.channel.send(
-                christmas.winner_gif(festive_day) if self._festive()
-                else self._get_random_goose_gif()
-            )
-            # One message for the celebration (fewer posts, less lag)
-            lines = [
-                christmas.WIN_SHOUT if self._festive() else "🦢 HONK HONK! We have a winner!",
-                f"Congratulations {message.author.mention}, you are now the holder of the Silly Goose! 🎉",
-            ]
-            if festive_day:
-                total = self.database.gift_total(message.author.id)
-                lines.append(f"🎁 You receive **{christmas.DAYS[festive_day].gift_line}**! "
-                             f"({christmas.gifts_so_far(total)})")
-                if badge:
-                    lines.append(badge)
-            streak = self.database.player_score(message.author.id)[1]
-            streak_msg = (christmas.festive_streak(streak, message.author.name)
-                          if self._festive()
-                          else self._get_streak_message(streak, message.author.name))
-            if streak_msg:
-                lines.append(streak_msg)
-            if not round_over:
-                left = len(self.round.targets)
-                lines.append(f"🪿 {left} more hidden number{'s' if left > 1 else ''} this round. Keep counting!")
-            await message.channel.send("\n".join(lines))
-            if round_over:
-                board = await self._board(
-                    f"🔔 **New round starting!** I'm a computer, so start at **{self._start_value()}**!")
-                await message.channel.send(view=board, allowed_mentions=discord.AllowedMentions.none())
+        if number in self.round.targets and not rules.eggs:
+            await self._win(message.author, message.channel, number, rules, festive_day)
         else:
-            await message.add_reaction(self._correct_reaction())
+            if rules.eggs:
+                # The win waits until its owner taps the egg (on_raw_reaction_add).
+                self.round.eggs[str(message.id)] = [message.author.id, number]
+                await message.add_reaction(christmas.EGG)
+            else:
+                await message.add_reaction(self._correct_reaction())
             if rules.hints and number != start:
                 hint = christmas.bird_hint(number, self.round.targets)
                 if hint:
                     await message.channel.send(hint)
+            if rules.eggs and number == christmas.reachable(rules, self.target_range[1])[-1]:
+                await self._close_coop(message.channel, rules)
+                return
 
         self._save_game_state()
 
@@ -491,6 +542,11 @@ class CountingGame(commands.Cog):
                     allowed_mentions=NO_PINGS,
                 )
                 logger.info(f"🎄 Posted day {day} verse")
+            elif day == 3 and self.database.claim_flag("xmas-day3-eggs"):
+                # The French rule was too much: Day 3 switched to eggs mid-day.
+                self._start_new_round()
+                await channel.send(christmas.egg_change_text(self._start_value()))
+                logger.info("🥚 Posted the Day 3 egg rule change")
             elif christmas.event_over() and self.database.claim_flag("xmas-recap"):
                 self.last_counter = None
                 self._start_new_round()  # back to normal rules
