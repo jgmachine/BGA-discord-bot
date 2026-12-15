@@ -122,6 +122,7 @@ class BGABot:
                     self.bot, self.database, {
                         "bga": self.config.notify_channel_id,
                         "counting": self.config.counting_channel_id,
+                        "dungeon": self.config.dungeon_channel_id,
                     }
                 )
             except Exception:

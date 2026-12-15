@@ -3,8 +3,8 @@
 #   aim: added to everyone's % to hit       flame: x damage for flame hits
 #   monster_damage: x monsters' blows        monster_hp: x monsters' HP
 #   loot: x loot chance                      coins: x coins
-#   xp: x XP                                 candle: added to the candle's flames
-#   hearth: share of max HP a hearth heals   relight: flames a hearth relights
+#   xp: x XP                                 candle: added to the party's lives
+#   hearth: share of max HP a hearth heals   relight: extra lives a hearth gives back
 #   rooms: {kind: x weight on the map}       lantern_aim: lanterns cancel the aim penalty
 
 power-cut:
@@ -36,17 +36,17 @@ overstock:
 short-wick:
   name: Short wick
   emoji: "🕯️"
-  text: Someone brought a stub of a candle. Fewer flames to spare, but double coins.
-  candle: -4
+  text: Someone brought a stub of a candle. Two fewer lives to spare, but double coins.
+  candle: -2
   coins: 2
 
 kind-elves:
   name: Kind elves
   emoji: "🧝"
-  text: Somebody has been keeping the fires lit. More hearths, and they heal fully and relight more flames.
+  text: Somebody has been keeping the fires lit. More hearths, and they heal fully and give back an extra life.
   rooms: {hearth: 2}
   hearth: 1.0
-  relight: 3
+  relight: 1
 
 night-shift:
   name: Night shift

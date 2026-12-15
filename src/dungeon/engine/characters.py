@@ -42,6 +42,24 @@ FAMILY_STAT = {"dagger": "agility", "hammer": "might", "whip": "agility",
 # Weapon family -> the kind of damage it does (an item can override it).
 FAMILY_TYPE = {"dagger": "slash", "whip": "slash", "spear": "pierce", "hammer": "crush",
                "tome": "flame", None: "crush"}
+# ⚡ Special moves: one per weapon family. cost in stamina; target: aimed at one monster.
+STAMINA_MAX = 3
+SPECIALS = {
+    "hammer": dict(id="smash", name="Smash", emoji="🔨", cost=2, target=True,
+                   text="+50% damage and better aim, and it stuns: the target loses its next move "
+                        "(a boss only loses a wind-up)."),
+    "dagger": dict(id="gap", name="Find the Gap", emoji="🗡️", cost=2, target=True,
+                   text="Never misses. Triple damage on something winding up a big hit, half again otherwise."),
+    "whip": dict(id="lash", name="Lash Them All", emoji="〰️", cost=3, target=False,
+                 text="Hits every monster in the room."),
+    "spear": dict(id="impale", name="Impale", emoji="🪡", cost=2, target=True,
+                  text="+50% damage, straight through armor and a curled-up guard."),
+    "tome": dict(id="recite", name="Recite", emoji="📖", cost=2, target=False,
+                 text="Sets every monster on fire and reads out their weak spots."),
+    None: dict(id="haymaker", name="Haymaker", emoji="👊", cost=2, target=True,
+               text="Double damage, with better aim."),
+}
+
 DAMAGE_TYPES = {"slash": ("🔪", "slashing"), "pierce": ("🪡", "piercing"),
                 "crush": ("🔨", "crushing"), "flame": ("🔥", "flame")}
 UNARMED_DAMAGE = (1, 2)
@@ -89,6 +107,7 @@ class Player:
     tally: dict = field(default_factory=dict)  # rounds fought, damage dealt/taken since you last looked
     recover_until: float = 0.0  # in the infirmary until then (after falling)
     effects: dict = field(default_factory=dict)  # bleed/daze/blind/tangle -> rounds left
+    stamina: int = 0            # ⚡ for special moves, on a run: +1 a round you act, up to STAMINA_MAX
 
     # -- serialization --
     def to_dict(self):

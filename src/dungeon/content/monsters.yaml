@@ -4,6 +4,11 @@
 # evasion: % taken off everyone's chance to hit it.
 # inflicts: {effect: % chance per hit}. Effects: bleed (1 a round for 2 rounds),
 #   daze (lose your next move), blind (worse aim for 2 rounds), tangle (worse aim and no dodging for a round).
+# intents: {intent: weight}, what it tends to plan for the next round, shown on the board.
+#   single: goes for one named person · sweep: hits everyone (a guard can't cover it)
+#   windup: winds up this round, then a huge hit on one person next round (a stun breaks it)
+#   shield: curls up: no attack, and hits on it do half · summon: calls in another monster
+#   Default: single 55, sweep 15, windup 15, shield 15.
 
 wind-up-soldier:
   name: Wind-up Soldier
@@ -20,6 +25,7 @@ wind-up-soldier:
   verb: jabs with a tin bayonet
   art: monsters/wind-up-soldier
   flavor: Its key turns by itself. It has been marching for a very long time.
+  intents: {single: 45, windup: 30, shield: 10, summon: 15}
 
 gingerbread-grunt:
   name: Gingerbread Grunt
@@ -36,6 +42,7 @@ gingerbread-grunt:
   verb: headbutts with a gumdrop forehead
   art: monsters/gingerbread-grunt
   flavor: Run, run, as fast as you can. He's not the one running.
+  intents: {single: 60, windup: 15, shield: 25}
 
 clockwork-mice:
   name: Clockwork Mice
@@ -52,6 +59,7 @@ clockwork-mice:
   verb: swarm and nibble
   art: monsters/clockwork-mice
   flavor: A dozen tin mice ticking in perfect unison. Not a creature was stirring, until now.
+  intents: {single: 40, sweep: 45, summon: 15}
 
 feral-teddy:
   name: Feral Teddy
@@ -68,6 +76,7 @@ feral-teddy:
   verb: hugs too hard
   art: monsters/feral-teddy
   flavor: One button eye, a torn smile, and stuffing that might not be stuffing.
+  intents: {single: 50, windup: 30, shield: 20}
 
 paint-imp:
   name: Paint-Shop Imp
@@ -84,6 +93,7 @@ paint-imp:
   verb: flings scalding candy-apple paint
   art: monsters/paint-imp
   flavor: An elf who stayed too long in the paint shop. It's mostly red now.
+  intents: {single: 50, sweep: 50}
 
 tinsel-serpent:
   name: Tinsel Serpent
@@ -100,6 +110,7 @@ tinsel-serpent:
   verb: coils and squeezes
   art: monsters/tinsel-serpent
   flavor: Twenty feet of shimmering garland that rustles when it hunts.
+  intents: {single: 50, sweep: 15, windup: 20, shield: 15}
 
 rogue-rocking-horse:
   name: Rogue Rocking Horse
@@ -116,6 +127,7 @@ rogue-rocking-horse:
   verb: rocks forward and tramples
   art: monsters/rogue-rocking-horse
   flavor: Creak. Creak. CREAK. It never stops rocking, even when it's charging.
+  intents: {single: 30, sweep: 30, windup: 40}
 
 runaway-toy-train:
   name: Runaway Toy Train
@@ -132,6 +144,7 @@ runaway-toy-train:
   verb: barrels through at full steam
   art: monsters/runaway-toy-train
   flavor: The tracks ended long ago. The train did not notice.
+  intents: {single: 15, sweep: 35, windup: 50}
 
 marionette-elf:
   name: Marionette Elf
@@ -148,6 +161,7 @@ marionette-elf:
   verb: lurches on its strings and slashes
   art: monsters/marionette-elf
   flavor: An elf puppet dancing on strings that rise into the dark. Who is holding them?
+  intents: {single: 50, sweep: 15, shield: 15, summon: 20}
 
 ginger-snapper:
   name: The Ginger Snapper
@@ -164,6 +178,7 @@ ginger-snapper:
   verb: snaps with a jaw of broken candy
   art: monsters/ginger-snapper
   flavor: Leader of the Gingerbread Gang. Twice as big, three times as stale, and wearing a crown of icing.
+  intents: {single: 60, windup: 25, shield: 15}
 
 porcelain-doll:
   name: Porcelain Doll
@@ -180,6 +195,7 @@ porcelain-doll:
   verb: tilts its head and cuts with a cracked hand
   art: monsters/porcelain-doll
   flavor: It only moves when nobody is looking. Somebody is always looking away.
+  intents: {single: 50, windup: 20, shield: 30}
 
 nutcracker-sentry:
   name: The Nutcracker Sentry
@@ -197,6 +213,7 @@ nutcracker-sentry:
   verb: brings its great jaw down
   art: monsters/nutcracker-sentry
   flavor: Guardian of the way down. Pompous, splintered, and absolutely sure you shall not pass.
+  intents: {single: 35, sweep: 10, windup: 25, shield: 20, summon: 10}
 
 # --- elites: only in 💀 rooms (any monster there can also roll a twist) --------
 breathing-present:
@@ -215,6 +232,7 @@ breathing-present:
   verb: unfolds with a wet rustle and bites
   art: monsters/breathing-present
   flavor: Perfectly wrapped, perfectly still, except for the breathing. Nobody remembers putting it there.
+  intents: {single: 30, sweep: 20, windup: 30, shield: 20}
 
 # --- the other final boss ------------------------------------------------------
 krampus:
@@ -233,3 +251,4 @@ krampus:
   verb: lashes out with a bundle of birch switches
   art: bosses/krampus
   flavor: He keeps a list too. His is shorter, and he checks it more than twice.
+  intents: {single: 25, sweep: 30, windup: 20, summon: 25}

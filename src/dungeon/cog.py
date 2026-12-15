@@ -272,13 +272,13 @@ class DungeonCog(commands.Cog):
             else:
                 await interaction.response.send_message(view=view, files=files, ephemeral=True)
             return
-        in_panel = cid.startswith(("dgn:o:", "dgn:pu:")) or cid == "dgn:h"
+        in_panel = cid.startswith(("dgn:o:", "dgn:pu:")) or cid in ("dgn:h", "dgn:s")
         async with self.lock:
             if d.player(user.id) is None:
                 result = None
             elif cid.startswith("dgn:o:"):
                 result = d.set_order(user.id, user.display_name, cid[len("dgn:o:"):], now)
-            elif cid == "dgn:h":  # the "help a teammate" dropdown
+            elif cid in ("dgn:h", "dgn:s"):  # the "help a teammate" and ⚡ special dropdowns
                 result = d.set_order(user.id, user.display_name, interaction.data["values"][0], now)
             elif cid.startswith("dgn:pu:"):
                 result = d.use_item(user.id, int(cid[len("dgn:pu:"):]), now)
@@ -400,6 +400,11 @@ class CharacterView(discord.ui.View):
                 select.callback = self._salvage
                 self.add_item(select)
 
+        if giveable(content, player, inside):
+            give = discord.ui.Button(label="Give an item", emoji="🎁", row=4)
+            give.callback = self._give
+            self.add_item(give)
+
         refresh = discord.ui.Button(label="Refresh", emoji="🔄", row=4)
         refresh.callback = self._refresh
         self.add_item(refresh)
@@ -450,7 +455,73 @@ class CharacterView(discord.ui.View):
                 note = f"Salvaged {ch.item_name(self.cog.content, item)} for {value} coins."
         await self.cog.refresh_panel(interaction, note=note)
 
+    async def _give(self, interaction):
+        player = self._player(interaction)
+        if player is None:
+            await self.cog.refresh_panel(interaction)
+            return
+        await interaction.response.edit_message(view=GiveView(self.cog, player))
+
     async def _refresh(self, interaction):
+        await self.cog.refresh_panel(interaction)
+
+
+def giveable(content, player, inside):
+    """What someone can hand over: unequipped, not a unique, and within reach (just the bag on a run)."""
+    reach = player.bag() + ([] if inside else player.stash())
+    order = {r: i for i, r in enumerate(ch.RARITIES)}
+    return sorted((i for i in reach if not i.equipped and i.rarity != "unique"),
+                  key=lambda i: (-order[i.rarity], -i.ilvl, i.id))
+
+
+class GiveView(discord.ui.View):
+    """🎁 Pick an item, pick who gets it, then Give. Opened from the character panel, in its place."""
+
+    def __init__(self, cog, player):
+        super().__init__(timeout=600)
+        self.cog = cog
+        self.item_id = None
+        self.recipient_id = None
+        content = cog.content
+        inside = cog.dungeon.inside(player.user_id)
+        items = giveable(content, player, inside)
+        if items:
+            select = discord.ui.Select(placeholder="Which item?", row=0, options=[
+                discord.SelectOption(label=ch.item_name(content, i)[:100], value=str(i.id),
+                                     emoji=ch.RARITY_EMOJI[i.rarity],
+                                     description=f"{content.items[i.base].slot}: {ch.item_summary(content, i)}"[:100])
+                for i in items[:25]])
+            select.callback = self._pick_item
+            self.add_item(select)
+        who = discord.ui.UserSelect(placeholder="Someone in your party" if inside else "Who gets it?", row=1)
+        who.callback = self._pick_recipient
+        self.add_item(who)
+        give = discord.ui.Button(label="Give", emoji="🎁", style=discord.ButtonStyle.success, row=2)
+        give.callback = self._give
+        self.add_item(give)
+        back = discord.ui.Button(label="Back", emoji="↩️", row=2)
+        back.callback = self._back
+        self.add_item(back)
+
+    async def _pick_item(self, interaction):
+        self.item_id = int(interaction.data["values"][0])
+        await interaction.response.defer()
+
+    async def _pick_recipient(self, interaction):
+        self.recipient_id = int(interaction.data["values"][0])
+        await interaction.response.defer()
+
+    async def _give(self, interaction):
+        if self.item_id is None or self.recipient_id is None:
+            await interaction.response.send_message("Pick an item and who gets it first.", ephemeral=True)
+            return
+        async with self.cog.lock:
+            result = self.cog.dungeon.give_item(interaction.user.id, self.item_id, self.recipient_id, time.time())
+            if result.ok:
+                self.cog.dungeon.dirty = True
+        await self.cog.refresh_panel(interaction, note=result.message)
+
+    async def _back(self, interaction):
         await self.cog.refresh_panel(interaction)
 
 

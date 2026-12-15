@@ -2,8 +2,8 @@
 
 To announce a change, add an entry at the END of ANNOUNCEMENTS with a new unique
 id, today's date, and the channel it belongs in: "bga" (the BGA notifications
-channel) for BGA features, "counting" for the counting game. (The dungeon posts
-its own opening announcement in src/dungeon/cog.py.) Write it for server
+channel) for BGA features, "counting" for the counting game, "dungeon" for the
+dungeon. (Big dungeon changes post their own announcement from src/dungeon/cog.py.) Write it for server
 members, not developers: what they can now do, in plain words. Skip the entry
 when the feature already announces itself where members will see it.
 
@@ -57,6 +57,28 @@ ANNOUNCEMENTS = [
             "Go see for yourself.",
         ],
     },
+    {
+        "id": "2026-12-14-dungeon-fights-with-choices",
+        "date": "2026-12-14",
+        "channel": "dungeon",
+        "title": "Fights with choices, lives, quicker chests and gifts",
+        "lines": [
+            "👀 **Monsters show what they'll do next round**, right on the board: go for someone by name, "
+            "🌊 hit everyone, ⏳ wind up a huge blow, 🛡️ curl up, or 📯 call for backup. Plan around it: guard "
+            "whoever's about to get flattened, or stop it first.",
+            "⚡ **Stamina and special moves.** You build up to 3⚡, one a round you act, and your weapon "
+            "has a special that spends it: 🔨 Smash stuns (and breaks a wind-up), 🗡️ Find the Gap never "
+            "misses and hits a wind-up three times as hard, 〰️ Lash Them All hits every monster, "
+            "🪡 Impale goes straight through armor and a curled-up guard, 📖 Recite sets them all on fire. "
+            "Pick it from **⚔️ Pick your move**.",
+            "🕯️ **The candle is now just lives.** Each run has 6: a fall costs one, a hearth gives one "
+            "back, and when they're gone the run is over. Nothing burns down by the hour any more.",
+            "🎁 **Treasure rooms open on the spot**: everyone inside gets coins and an item, and it's "
+            "straight on to the next fork. Now and then it's an ambush, though.",
+            "🤝 **Give items to each other**: **🎒 Character** → **🎁 Give an item**. On a run, to someone "
+            "in your party; in town, to anyone. Uniques stay with whoever found them.",
+        ],
+    },
 ]
 
 
@@ -78,7 +100,7 @@ def should_announce():
 async def announce_updates(bot, database, channels, today=None):
     """Post every announcement not yet published (production only).
 
-    channels maps an entry's "channel" key ("bga", "counting") to a channel ID.
+    channels maps an entry's "channel" key ("bga", "counting", "dungeon") to a channel ID.
     """
     if not should_announce():
         logging.info("📣 Not the production bot; skipping update announcements")
