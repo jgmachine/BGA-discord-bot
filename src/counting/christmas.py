@@ -23,7 +23,9 @@ SEASON_END = date(2027, 1, 1)
 CORRECT_REACTIONS = ("🎄", "🎁")
 WRONG_REACTION = "🪨"
 WIN_SHOUT = "🦢 **HO-nk Ho-nk HO-nk!** We have a winner!"
-EGG, HATCHED, DUD = "🥚", "🐣", "🍳"
+EGG, HATCHED = "🥚", "🐣"
+# What an empty egg hatches instead of a hen. Not 🪨: that one means a wrong count.
+DUDS = ("🧦", "🥔", "🧱", "🪵", "🧻", "🦴", "🥾", "🪳", "🧽", "🥫")
 
 
 @dataclass(frozen=True)
@@ -261,7 +263,7 @@ def egg_change_text(start):
         "🐔 **Change of plans: no more French!** Today's rule is now:",
         f"{EGG} **Every count lays an egg.** Tap the {EGG} on **your own** number to hatch it.",
         f"{HATCHED} Three eggs hide a French hen: hatch one to win **three French hens** "
-        "(3 gifts). Everything else is just breakfast " + DUD + ".",
+        "(3 gifts). The rest hatch random junk 🧦🥔🧱.",
         "🪺 The round keeps going until all three hens hatch. If the count reaches 100 "
         "first, the coop closes and any unhatched hens are lost.",
         "",

@@ -417,7 +417,7 @@ class CountingGame(commands.Cog):
                             hatched=True)
         else:
             self._save_game_state()
-            await message.add_reaction(christmas.DUD)
+            await message.add_reaction(random.choice(christmas.DUDS))
 
     @commands.Cog.listener()
     async def on_message(self, message):
