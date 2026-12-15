@@ -65,10 +65,10 @@ def event_view(day, collectors, all_time_leader, rounds, new_round=None):
             lines.append(f"{_place(i)} **{name}** · {christmas.badge_row(days)}{crown} · 🎁 {gifts}")
         if len(collectors) > MAX_LINES:
             lines.append(f"-# …and {len(collectors) - MAX_LINES} more collecting")
-        box.add_item(discord.ui.TextDisplay("### 🏅 Badge collectors\n" + "\n".join(lines)))
+        box.add_item(discord.ui.TextDisplay("### 🎁 Most gifts\n" + "\n".join(lines)))
     else:
         box.add_item(discord.ui.TextDisplay(
-            "### 🏅 Badge collectors\nNobody yet: find a hidden number to earn the first badge!"))
+            "### 🎁 Most gifts\nNobody yet: find a hidden number to earn the first badge!"))
     box.add_item(discord.ui.Separator())
     leader = (f"🦢 All-time: **{all_time_leader[0]}** leads with {_plural(all_time_leader[1], 'win')} · "
               if all_time_leader else "")

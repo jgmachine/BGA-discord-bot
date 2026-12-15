@@ -260,10 +260,10 @@ class CountingGame(commands.Cog):
         return f"🏅 **New badge:** {christmas.DAYS[day].emoji} ({have} of {christmas.EVENT_DAYS})"
 
     async def _event_view(self, new_round=None):
-        """The 12 Days board: badges and gifts up front, all-time wins in the background."""
+        """The 12 Days board: most gifts first, then badges, all-time wins in the background."""
         badges = self.database.badges()
         standings = self.database.season_standings(200)
-        standings.sort(key=lambda r: (-len(badges.get(r[0], ())), -r[1]))  # badges, then gifts
+        standings.sort(key=lambda r: (-r[1], -len(badges.get(r[0], ()))))  # gifts, then badges
         top_rows = standings[:boards.MAX_LINES]
         names = await self._names([uid for uid, _, _, _ in top_rows])
         collectors = [(name, badges.get(uid, set()), gifts)
