@@ -114,12 +114,13 @@ LIVE = "live-scene"   # the board's drawn picture of the fight as it stands
 
 def gallery_art(d):
     """[(attachment name, art name or MAP)]: in a fight, the drawn scene (the foes in their
-    states, everyone's HP) and the map; at a crossroads, or once the run is over, just the map."""
+    states, everyone's HP); in another room, its painting; at a crossroads, or once the run is
+    over, the map. One wide picture: the map is a button away (🗺️ Map) the rest of the time."""
     exp = d.exp
     if exp.phase == "crossroads" or not exp.active or exp.room.kind == "entrance":
         return [(MAP, MAP)] if exp.nodes else [("room", d.room_def().art)]
     if any(not p.resolved for p in exp.room.problems):
-        return [("scene", LIVE)] + ([(MAP, MAP)] if exp.nodes else [])
+        return [("scene", LIVE)]
     out = [("room", d.room_def().art)]
     foes = sorted((p for p in exp.room.problems if p.kind == "monster"),
                   key=lambda p: (not p.boss, -p.size, p.pid))
@@ -128,8 +129,7 @@ def gallery_art(d):
         need = d.need(top)
         state = d.foe_state(top, need, max(0, need - top.done))
         out.append(("foe1", scene.state_art(d.content.monsters[top.ref].art, state)))
-    out = [(key, art) for key, art in out if art_path(art)]
-    return out + ([(MAP, MAP)] if exp.nodes else [])
+    return [(key, art) for key, art in out if art_path(art)]
 
 
 def _filename(key):

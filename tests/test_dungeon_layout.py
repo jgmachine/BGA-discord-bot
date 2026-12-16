@@ -190,7 +190,7 @@ def test_a_real_round_carries_its_scene():
     # the board shows the fight as it stands, drawn, with everyone in it
     live = d.live_scene()
     assert {p["id"] for p in live["people"]} == {1, 2} and live["foes"]
-    assert [f.filename for f in render.room_files(d)][0] == "scene.webp"
+    assert [f.filename for f in render.room_files(d)] == ["scene.webp"]  # one wide picture; map is a button
 
 
 if __name__ == "__main__":
