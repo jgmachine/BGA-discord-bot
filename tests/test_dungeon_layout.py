@@ -187,6 +187,10 @@ def test_a_real_round_carries_its_scene():
     assert any(f["pid"] == m.pid for f in sc["foes"])
     assert render.scene.draw_scene(sc)[:4] == b"RIFF"
     assert "hit hardest" in render.round_summary(log)
+    # the board shows the fight as it stands, drawn, with everyone in it
+    live = d.live_scene()
+    assert {p["id"] for p in live["people"]} == {1, 2} and live["foes"]
+    assert [f.filename for f in render.room_files(d)][0] == "scene.webp"
 
 
 if __name__ == "__main__":

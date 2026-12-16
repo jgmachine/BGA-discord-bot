@@ -1235,23 +1235,7 @@ class Dungeon:
         show), and each person with what they did and the damage they dealt to which foe."""
         exp = self.exp
         was = {f["pid"]: f for f in before["foes"]}
-        foes = []
-        for f in room.problems:
-            if f.pid in was and was[f.pid]["resolved"]:
-                continue  # dealt with before this round: off the stage
-            need = self.need(f)
-            left = max(0, need - f.done)
-            if f.kind == "monster":
-                art = self.content.monsters[f.ref].art
-            else:
-                art = self.content.obstacles[f.ref].art if f.ref in self.content.obstacles else ""
-            it = f.intent or {}
-            target = self.player(it["target"]) if it.get("target") else None
-            nxt = self.NEXT_WORDS.get(it.get("kind"), "")
-            foes.append({"pid": f.pid, "kind": f.kind, "name": f.name, "emoji": f.emoji, "art": art,
-                         "size": need, "left": left, "boss": f.boss,
-                         "state": self.foe_state(f, need, left),
-                         "next": "" if f.resolved else nxt.format(who=target.name if target else "someone")})
+        foes = self._scene_foes(room, {pid for pid, f in was.items() if f["resolved"]})
         hp_before = {p["id"]: p["hp"] for p in before["party"]}
         people = []
         for p in before["party"]:
@@ -1266,6 +1250,45 @@ class Dungeon:
                            "stamina": now_p.stamina if now_p else 0})
         return {"title": title, "room": room.template, "art": self.content.rooms[room.template].art,
                 "lives": [exp.candle, exp.candle_max], "foes": foes, "people": people}
+
+    def live_scene(self):
+        """The fight as it stands, for the board's picture: the foes in their states, and
+        everyone in the fight with their HP."""
+        exp = self.exp
+        room = exp.room
+        people = []
+        for uid in exp.members:
+            p = self.player(uid)
+            if p:
+                cap = self.stats(p)["max_hp"]
+                hp = max(0, min(p.hp, cap))
+                people.append({"id": uid, "name": p.name, "hp": hp, "max_hp": cap, "was": hp,
+                               "move": "hp", "dealt": {}, "fell": False, "stamina": p.stamina})
+        return {"title": f"{self.place(room)} · {self.room_def().name} · Round {room.rounds + 1} next",
+                "room": room.template, "art": self.room_def().art, "lives": [exp.candle, exp.candle_max],
+                "foes": self._scene_foes(room, {f.pid for f in room.problems if f.resolved}),
+                "people": people, "strip": "In the fight:"}
+
+    def _scene_foes(self, room, gone):
+        """The foes on the stage (all but those in gone), each with the state its picture shows."""
+        foes = []
+        for f in room.problems:
+            if f.pid in gone:
+                continue
+            need = self.need(f)
+            left = max(0, need - f.done)
+            if f.kind == "monster":
+                art = self.content.monsters[f.ref].art
+            else:
+                art = self.content.obstacles[f.ref].art if f.ref in self.content.obstacles else ""
+            it = f.intent or {}
+            target = self.player(it["target"]) if it.get("target") else None
+            nxt = self.NEXT_WORDS.get(it.get("kind"), "")
+            foes.append({"pid": f.pid, "kind": f.kind, "name": f.name, "emoji": f.emoji, "art": art,
+                         "size": need, "left": left, "boss": f.boss,
+                         "state": self.foe_state(f, need, left),
+                         "next": "" if f.resolved else nxt.format(who=target.name if target else "someone")})
+        return foes
 
     def foe_state(self, f, need, left):
         """Which picture a foe shows: defeated, stunned, winding up, attacking, battered, hurt, or calm."""
