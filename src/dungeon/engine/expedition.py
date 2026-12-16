@@ -183,6 +183,7 @@ class Room:
     node: str = ""           # its place on the run's map ("" for a floor's entrance)
     kind: str = "fight"      # fight | elite | treasure | hearth | odd | boss | entrance
     ambush: bool = False     # a 🎁 treasure room whose chest turned out to be a setup
+    rounds: int = 0          # rounds fought in this room ("Floor 3-2 · … · Round 3")
 
 
 @dataclass
@@ -225,6 +226,8 @@ class Expedition:
     def from_dict(cls, data):
         data = _known(cls, data)
         room = _known(Room, data["room"])
+        if "rounds" not in room:  # saved before rooms counted their own rounds
+            room["rounds"] = max(room.get("participants", {}).values(), default=0)
         room["problems"] = [Problem(**_known(Problem, p)) for p in room["problems"]]
         data["room"] = Room(**room)
         if data.get("status") not in ("active", "victory", "failed", "abandoned"):
@@ -557,6 +560,20 @@ class Dungeon:
         place = where[min(k, len(where) - 1)] if len(options) > 1 else "only"
         emoji, label = ROOM_KINDS[self.node_kind(nid)]
         return f"the {place} path ({emoji} {label})" if node else "a path"
+
+    def place(self, room=None):
+        """'Floor 3-2': the floor, and how many rooms in (0 is the floor's entrance)."""
+        room = room or self.exp.room
+        return f"Floor {room.floor}-{room.number}" if room.number else f"Floor {room.floor}"
+
+    def at_fork(self):
+        """True while the party is choosing a way on (a crossroads, or a floor's entrance)."""
+        exp = self.exp
+        return exp.active and (exp.phase == "crossroads" or exp.room.kind == "entrance")
+
+    def next_round_label(self):
+        """'Round 4' of the fight in this room, or 'The vote' at a fork."""
+        return "The vote" if self.at_fork() else f"Round {self.exp.room.rounds + 1}"
 
     def _offer(self, choices):
         """The way on: straight in if there's one, else an hour at the crossroads to vote."""
@@ -920,7 +937,8 @@ class Dungeon:
         self.store.save_player(player)
         self._save()
         lead = (f"🚪 You're in, until floor {exp.room.floor} is done. " if joined else "")
-        return Result(True, f"{lead}Your move for round {exp.round_no + 1}: **{self.order_label(order, player)}**.")
+        return Result(True, f"{lead}Your move for {self.next_round_label().lower()}: "
+                            f"**{self.order_label(order, player)}**.")
 
     def _join(self, player, now):
         until = self.recovering(player, now)
@@ -1020,7 +1038,7 @@ class Dungeon:
         self._party = {p.user_id: p for p in (self.store.get_player(uid) for uid in exp.members) if p}
         self._fresh = set()
         exp.members = [uid for uid in exp.members if uid in self._party]
-        title = f"Round {exp.round_no} · Floor {exp.room.floor} · At the crossroads"
+        title = f"Floor {exp.room.floor} · At the crossroads"
         try:
             for player in list(self._party.values()):
                 if player.user_id not in exp.members:
@@ -1073,6 +1091,7 @@ class Dungeon:
         exp = self.exp
         room = exp.room
         exp.round_no += 1
+        room.rounds += 1
         self._burn()
         exp.last_activity_at = now
         self._lines = list(exp.between)
@@ -1080,7 +1099,7 @@ class Dungeon:
         self._party = {p.user_id: p for p in (self.store.get_player(uid) for uid in exp.members) if p}
         self._fresh = set()  # (user id, effect) put on someone this round: it starts counting next round
         exp.members = [uid for uid in exp.members if uid in self._party]
-        title = f"Round {exp.round_no} · Floor {room.floor} · {self.room_def().name}"
+        title = f"{self.place(room)} · {self.room_def().name} · Round {room.rounds}"
         for p in self._party.values():
             self._clamp(p)
         attackers = {}

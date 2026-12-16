@@ -200,7 +200,7 @@ def test_a_round_is_logged_both_ways():
     move(d, 1)
     next_round(d)
     logs = d.take_logs()
-    assert len(logs) == 1 and logs[0]["title"].startswith("Round 1")
+    assert len(logs) == 1 and logs[0]["title"].endswith("· Round 1")
     text = "\n".join(logs[0]["lines"])
     assert "joins the expedition" in text and "⚔️ **p1**" in text
     assert "**p1** **−" in text or "who dodges" in text, text
@@ -1288,6 +1288,31 @@ def test_hp_never_shows_above_the_max_and_twisted_names_read_right():
     m.ref = "breathing-present"
     d.tick(T0 + 61)
     assert m.name == "The Giant Present That Breathes"
+
+
+
+def test_rounds_count_per_room_and_rooms_are_named_floor_dash_step():
+    d, store = make(3)
+    add_player(d, 1)
+    sturdy(d)
+    for _ in range(2):
+        move(d, 1)
+        next_round(d)
+    titles = [log["title"] for log in d.take_logs()]
+    name = d.room_def().name
+    assert titles == [f"Floor 1-1 · {name} · Round 1", f"Floor 1-1 · {name} · Round 2"], titles
+    assert d.place() == "Floor 1-1" and d.next_round_label() == "Round 3"
+    assert d.exp.round_no == 2  # the whole run still keeps its total
+    nxt = next(nid for nid, n in d.exp.nodes.items() if n["floor"] == 1 and n["layer"] == 1)
+    d._enter(nxt)
+    assert d.place() == "Floor 1-2" and d.exp.room.rounds == 0 and d.next_round_label() == "Round 1"
+    # a save from before rooms counted rounds picks up from the longest fighter there
+    data = json.loads(json.dumps(d.exp.to_dict()))
+    del data["room"]["rounds"]
+    data["room"]["participants"] = {"1": 5, "2": 3}
+    assert ex.Expedition.from_dict(data).room.rounds == 5
+    data["room"]["participants"] = {}
+    assert ex.Expedition.from_dict(data).room.rounds == 0
 
 
 if __name__ == "__main__":

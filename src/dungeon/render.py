@@ -181,7 +181,7 @@ def _room_layout(d, now, attached, party_lines, between_lines):
         header = (f"## Floor {exp.room.floor} · 🚪 The way forks\n*Paths lead off into the dark. "
                   f"Everyone gets a vote; the doors open on the hour.*\n-# Run #{exp.number} · {BETA}")
     elif exp.active:
-        header = (f"## Floor {exp.room.floor} · {room.name}\n*{room.flavor}*\n"
+        header = (f"## {d.place()} · {room.name}\n*{room.flavor}*\n"
                   f"-# {where} · Run #{exp.number} · {BETA}")
     else:
         header = (f"## {STATUS_TITLES[exp.status].format(n=exp.number)}\n"
@@ -207,7 +207,7 @@ def _room_layout(d, now, attached, party_lines, between_lines):
     ready = sum(1 for uid in exp.members if d.order_of(uid))
     who = (f"**{ready} of {len(exp.members)}** ready" if exp.members else "nobody's in the fight yet")
     box.add_item(discord.ui.TextDisplay(f"### ⏳ Next round <t:{nxt}:R>\n"
-                                        f"-# Round {exp.round_no + 1} at <t:{nxt}:t> · {who}"))
+                                        f"-# {d.next_round_label()} at <t:{nxt}:t> · {who}"))
     box.add_item(discord.ui.Separator())
     if crossroads:
         box.add_item(discord.ui.TextDisplay(fork_text(d)))
@@ -338,7 +338,7 @@ def orders_panel(d, player, message, now):
     status = []
     if active:
         nxt = int(exp.next_round_at)
-        status.append(f"⏳ **Round {exp.round_no + 1}** <t:{nxt}:R> *(<t:{nxt}:t>)*")
+        status.append(f"⏳ **{d.next_round_label()}** <t:{nxt}:R> *(<t:{nxt}:t>)*")
     icon, word = ch.DAMAGE_TYPES[s["dtype"]]
     if inside:
         status.append(f"❤️ **{max(0, min(player.hp, s['max_hp']))}/{s['max_hp']}** HP · ⚡ **{player.stamina}**/"
