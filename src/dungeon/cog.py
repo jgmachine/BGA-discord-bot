@@ -2,6 +2,7 @@
 panels, character sheets and the loop that runs rounds on the hour. The game rules
 live in engine/."""
 import asyncio
+import io
 import logging
 import time
 
@@ -315,6 +316,20 @@ class DungeonCog(commands.Cog):
     @app_commands.command(name="dungeon", description="Your Workshop Below character: stats, gear and bag")
     async def dungeon_command(self, interaction: discord.Interaction):
         await self.open_panel(interaction)
+
+    @app_commands.command(name="dungeon_history", description="Admins: download the dungeon's round history")
+    @app_commands.describe(days="How many days back (default 7)")
+    @app_commands.default_permissions(administrator=True)
+    async def dungeon_history(self, interaction: discord.Interaction, days: app_commands.Range[int, 1, 60] = 7):
+        """Every round played, one JSON line each, for looking back at how games go."""
+        rows = self.db.history(since=int(time.time()) - days * 86400)
+        if not rows:
+            await interaction.response.send_message("No rounds recorded yet.", ephemeral=True)
+            return
+        data = io.BytesIO("\n".join(r[2] for r in rows).encode())
+        await interaction.response.send_message(
+            f"📜 {len(rows)} rounds from the last {days} day{'s' if days != 1 else ''}.",
+            file=discord.File(data, filename=f"dungeon-history-{days}d.jsonl"), ephemeral=True)
 
 
 def _texts(components):

@@ -1315,6 +1315,33 @@ def test_rounds_count_per_room_and_rooms_are_named_floor_dash_step():
     assert ex.Expedition.from_dict(data).room.rounds == 0
 
 
+
+def test_every_round_is_kept_in_the_history():
+    d, store = make(4)
+    add_player(d, 1)
+    add_player(d, 2)
+    sturdy(d)
+    move(d, 1)
+    move(d, 2, "guard")
+    next_round(d)
+    next_round(d)  # nobody picked: they stand around
+    h = store.history
+    assert len(h) == 2 and [e["room_round"] for e in h] == [1, 2], h
+    first = h[0]
+    assert first["kind"] == "room" and first["floor"] == 1 and first["step"] == 1
+    orders = {p["id"]: p["order"] for p in first["before"]["party"]}
+    assert orders[1].startswith("attack:") and orders[2] == "guard", orders
+    assert all(p["order"] is None for p in h[1]["before"]["party"])
+    assert first["before"]["foes"] and "lines" in first and json.dumps(first)
+    assert any("stands around" in line for line in h[1]["lines"])
+    # a store without a history is fine, and a broken one never stops the game
+    del store.history
+    store.record_round = lambda e: 1 / 0
+    move(d, 1)
+    next_round(d)
+    assert d.exp.room.rounds == 3
+
+
 if __name__ == "__main__":
     import inspect
     failures = 0

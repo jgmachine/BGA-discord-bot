@@ -33,6 +33,7 @@ Combat is meant to feel real and to need a party:
   sized for the full party. Players are never told the number: the board only hints
   that more hands would help. If everyone in the fight falls, the monsters recover.
 """
+import logging
 import math
 import random
 from dataclasses import asdict, dataclass, field, fields
@@ -252,6 +253,7 @@ class MemoryStore:
     def __init__(self):
         self.players = {}
         self.expedition = None
+        self.history = []  # every round played, for looking back at how games go
 
     def get_player(self, user_id):
         data = self.players.get(user_id)
@@ -265,6 +267,9 @@ class MemoryStore:
 
     def save_expedition(self, data):
         self.expedition = data
+
+    def record_round(self, entry):
+        self.history.append(entry)
 
 
 ORDER_VERBS = {"attack": "monster", "pick": "lock", "disarm": "trap", "wrangle": "hazard", "investigate": "odd"}
@@ -1039,6 +1044,8 @@ class Dungeon:
         self._fresh = set()
         exp.members = [uid for uid in exp.members if uid in self._party]
         title = f"Floor {exp.room.floor} · At the crossroads"
+        fork_room, before = exp.room, self._snapshot(exp.room)
+        before["choices"] = {c: self.node_kind(c) for c in exp.choices}
         try:
             for player in list(self._party.values()):
                 if player.user_id not in exp.members:
@@ -1076,6 +1083,7 @@ class Dungeon:
             if exp.active:
                 self._enter(pick)
             exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": exp.room.floor}])[-LOG_KEEP:]
+            self._record("crossroads", fork_room, title, before, now)
             exp.orders = {}
         finally:
             for p in self._party.values():
@@ -1102,6 +1110,7 @@ class Dungeon:
         title = f"{self.place(room)} · {self.room_def().name} · Round {room.rounds}"
         for p in self._party.values():
             self._clamp(p)
+        before = self._snapshot(room)
         attackers = {}
         guard = None
         acted = []
@@ -1157,6 +1166,7 @@ class Dungeon:
             if exp.active and exp.room is room and not room.cleared:
                 self._plan_all()  # what each monster does next round, for the board
             exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": room.floor}])[-LOG_KEEP:]
+            self._record("room", room, title, before, now)
             exp.orders = {}  # a move counts for one round
         finally:
             for p in self._party.values():
@@ -1164,6 +1174,42 @@ class Dungeon:
             self._party, self._lines, self._fresh = None, None, set()
         exp.next_round_at = next_round_time(now)
         self._save()
+
+    # --- history: every round, kept for looking back at how games go -------------
+
+    def _snapshot(self, room):
+        """Who's in, what they picked, and what they're up against, at this moment."""
+        exp = self.exp
+        party = []
+        for uid in exp.members:
+            p = (self._party or {}).get(uid) or self.player(uid)
+            if not p:
+                continue
+            seen = exp.last_seen.get(str(uid))
+            party.append({"id": uid, "name": p.name, "level": p.level, "hp": p.hp,
+                          "max_hp": self.stats(p)["max_hp"], "stamina": p.stamina,
+                          "effects": sorted(p.effects), "order": exp.orders.get(str(uid)),
+                          "picked_at": int(seen) if seen else None})
+        foes = [{"pid": f.pid, "kind": f.kind, "ref": f.ref, "name": f.name, "twist": f.twist,
+                 "size": f.size, "done": f.done, "resolved": f.resolved, "failed": f.failed,
+                 "intent": f.intent.get("kind") if f.intent else None}
+                for f in room.problems]
+        return {"party": party, "foes": foes, "lives": exp.candle}
+
+    def _record(self, kind, room, title, before, now):
+        """Save this round to the store's history (if it keeps one). Never breaks a round."""
+        record = getattr(self.store, "record_round", None)
+        if not record:
+            return
+        exp = self.exp
+        try:
+            record({"at": int(now), "run": exp.number, "round_no": exp.round_no, "kind": kind,
+                    "floor": room.floor, "step": room.number, "room_kind": room.kind,
+                    "template": room.template, "room_round": room.rounds, "title": title,
+                    "before": before, "after": self._snapshot(room), "cleared": room.cleared,
+                    "status": exp.status, "moved_on": exp.room is not room, "lines": list(self._lines)})
+        except Exception:  # noqa: BLE001 - history is a nice-to-have
+            logging.getLogger(__name__).exception("Couldn't record a dungeon round")
 
     def _grant_xp(self, player, amount):
         """XP (with gear bonuses and the veteran cut); level-ups are announced in the log."""
