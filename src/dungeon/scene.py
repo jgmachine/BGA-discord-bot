@@ -233,7 +233,7 @@ def draw_scene(scene):
     if others:
         d = ImageDraw.Draw(img)
         d.rounded_rectangle((16, others_top, W - 16, height - 10), 18, fill=(20, 14, 12, 220), outline=GOLD, width=2)
-        _text(d, (36, others_top + 20), "Also this round:", 18, anchor="lm")
+        _text(d, (36, others_top + 20), scene.get("strip", "Also this round:"), 18, anchor="lm")
         fit = (W - 40) // HEAD_W * other_rows
         shown = others[:fit] if len(others) <= fit else others[:fit - 1]
         for k, p in enumerate(shown):
@@ -242,6 +242,8 @@ def draw_scene(scene):
             hp_change = p["hp"] - p.get("was", p["hp"])
             if hp_change > 0 and not p.get("fell"):
                 word = f"+{hp_change} HP"
+            if p.get("move") == "hp":  # the board: just how everyone's doing
+                word = f"{p['hp']}/{p['max_hp']}"
             col_w = RED if p.get("fell") else CREAM
             img.alpha_composite(_head(p, word, col_w), (24 + c * HEAD_W, others_top + 34 + r * HEAD_H))
         if len(shown) < len(others):

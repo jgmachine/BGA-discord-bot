@@ -1,6 +1,7 @@
 """Builds the Discord messages for the dungeon from engine state: the room board,
 the round logs, the private orders panel and the character sheet."""
 import io
+import logging
 
 import discord
 
@@ -107,12 +108,18 @@ def problem_text(d, p):
 MAP = "map"   # the drawn map's attachment name (map.jpg)
 
 
+log = logging.getLogger(__name__)
+LIVE = "live-scene"   # the board's drawn picture of the fight as it stands
+
+
 def gallery_art(d):
-    """[(attachment name, art name or MAP)]: in a room, the room, its toughest monster and the
-    map; at a crossroads, or once the run is over, just the map."""
+    """[(attachment name, art name or MAP)]: in a fight, the drawn scene (the foes in their
+    states, everyone's HP) and the map; at a crossroads, or once the run is over, just the map."""
     exp = d.exp
     if exp.phase == "crossroads" or not exp.active or exp.room.kind == "entrance":
         return [(MAP, MAP)] if exp.nodes else [("room", d.room_def().art)]
+    if any(not p.resolved for p in exp.room.problems):
+        return [("scene", LIVE)] + ([(MAP, MAP)] if exp.nodes else [])
     out = [("room", d.room_def().art)]
     foes = sorted((p for p in exp.room.problems if p.kind == "monster"),
                   key=lambda p: (not p.boss, -p.size, p.pid))
@@ -134,8 +141,20 @@ def map_file(d, name=MAP):
 
 
 def room_files(d):
-    return [map_file(d) if art == MAP else discord.File(art_path(art), filename=_filename(key))
-            for key, art in gallery_art(d)]
+    files = []
+    for key, art in gallery_art(d):
+        if art == MAP:
+            files.append(map_file(d))
+        elif art == LIVE:
+            try:
+                data = scene.draw_scene(d.live_scene())
+            except Exception:  # never lose the board over its picture: show the room's painting
+                log.exception("Couldn't draw the board's scene")
+                data = art_path(d.room_def().art).read_bytes()
+            files.append(discord.File(io.BytesIO(data), filename=_filename(key)))
+        else:
+            files.append(discord.File(art_path(art), filename=_filename(key)))
+    return files
 
 
 def run_line(d):
