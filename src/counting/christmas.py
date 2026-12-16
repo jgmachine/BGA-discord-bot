@@ -24,6 +24,8 @@ CORRECT_REACTIONS = ("🎄", "🎁")
 WRONG_REACTION = "🪨"
 WIN_SHOUT = "🦢 **HO-nk Ho-nk HO-nk!** We have a winner!"
 EGG, HATCHED = "🥚", "🐣"
+RING, COW, MILK, SPOILED = "💍", "🐄", "🥛", "🤢"
+LEAD, FOLLOW = "🕺", "💃"   # day 9's dance partners: whoever hit it, and whoever counted before
 # What an empty egg hatches instead of a hen. Not 🪨: that one means a wrong count.
 DUDS = ("🧦", "🥔", "🧱", "🪵", "🧻", "🦴", "🥾", "🪳", "🧽", "🥫")
 
@@ -44,6 +46,11 @@ class DayRules:
     french_multiple: int = 0  # day 3: these multiples must be typed in French
     others_between: int = 1   # people who must count before you can again
     eggs: bool = False        # day 3: counts lay eggs; tap your own to hatch a hidden number
+    rings: bool = False       # day 5: a hidden number drops a ring; the first to tap it wins
+    cow: int = 0              # day 8: after a win, this many people can tap the cow for a 🥛
+    spoiled: int = 0          # day 8: hidden numbers that pour the round out and start over
+    partners: bool = False    # day 9: whoever counted just before the winner wins too
+    prize: str = ""           # the morning post's "how to win" line, when it isn't the usual
 
 
 DAYS = {
@@ -60,19 +67,23 @@ DAYS = {
                 "🐦 At every multiple of 10, the **birds call out** whether the hidden "
                 "number is near.", hints=True),
     5: DayRules("fifth", "five golden rings", "golden rings", "💍",
-                "💍 **Multiples of 5 need a golden ring**: type `15 💍`, not `15`.",
-                emoji_rule=(5, "💍")),
+                "💍 **Five golden rings** hide in every round. Count one and the ring drops: "
+                "the **first person to tap the 💍** grabs it!", targets=5, rings=True,
+                prize="🎁 Grab a ring to win **five golden rings** (5 gifts)."),
     6: DayRules("sixth", "six geese a-laying", "geese", "🪿",
                 "🪿 **GOOSE DAY!** Six hidden numbers every round: six Silly Geese up for "
                 "grabs!", targets=6),
     7: DayRules("seventh", "seven swans a-swimming", "swans", "🦢",
                 "🦢 **Swim upstream!** Count **down** from the top today.", step=-1),
     8: DayRules("eighth", "eight maids a-milking", "maids a-milking", "🥛",
-                "🥛 The hidden number is **always a multiple of 8**. Every 8 is a nail-biter!",
-                target_multiple=8),
+                "🐄 Hit the hidden number and a **cow wanders in**: the first 8 people to tap the "
+                "🐄 each get a bonus 🥛. But one number every round is **spoiled milk** 🤢: count "
+                "it and the round starts over!", cow=8, spoiled=1),
     9: DayRules("ninth", "nine ladies dancing", "ladies dancing", "💃",
-                "💃 **Take turns on the dance floor**: after you count, **two other "
-                "people** must count before you can again.", others_between=2),
+                "💃🕺 **Dance partners!** Whoever counts a hidden number wins it **together "
+                "with the person who counted right before them**.", partners=True,
+                prize="🎁 Hit a hidden number and you **and your partner** each win **nine "
+                      "ladies dancing** (9 gifts)."),
     10: DayRules("tenth", "ten lords a-leaping", "lords a-leaping", "🐸",
                  "🐸 **Leap by twos**: 0, 2, 4, 6…", step=2, target_multiple=2),
     11: DayRules("eleventh", "eleven pipers piping", "pipers piping", "🎶",
@@ -137,6 +148,9 @@ class Round:
     pear: int = None
     recent: list = field(default_factory=list)  # latest counters, newest last
     eggs: dict = field(default_factory=dict)  # egg days: {message id: [user id, number]}
+    spoiled: list = field(default_factory=list)  # day 8: numbers that start the round over
+    taps: dict = field(default_factory=dict)  # bot posts to tap: {message id: {"kind": ring|cow, ...}}
+    last_message: int = None  # the latest counted message (day 9 tags the partner's)
 
     @property
     def rules(self):
@@ -162,11 +176,10 @@ def new_round(day, target_max, rng=random):
         pool = pool[:-1]  # the coop closes on the top number: no time to hatch it
     count = min(rules.targets, len(pool))
     targets = sorted(rng.sample(pool, count))
-    pear = None
-    if rules.bonus_pear:
-        rest = [n for n in pool if n not in targets]
-        pear = rng.choice(rest) if rest else None
-    return Round(day=day or 0, targets=targets, pear=pear, recent=[])
+    rest = [n for n in pool if n not in targets]
+    pear = rng.choice(rest) if rules.bonus_pear and rest else None
+    spoiled = sorted(rng.sample(rest, min(rules.spoiled, len(rest))))
+    return Round(day=day or 0, targets=targets, pear=pear, recent=[], spoiled=spoiled)
 
 
 # --- parsing a count -----------------------------------------------------
@@ -280,6 +293,28 @@ def coop_closed_text(lost, start):
             f"🔔 New round: start counting at **{start}**!")
 
 
+def ring_text(number, grabbed_by=None):
+    """Day 5: the post people tap to grab a dropped ring (edited once it's grabbed)."""
+    if grabbed_by:
+        return f"{RING} The golden ring from **{number}** was grabbed by {grabbed_by}!"
+    return f"{RING} **A golden ring dropped at {number}!** First to tap the {RING} below grabs it!"
+
+
+def cow_text(number, names, most):
+    """Day 8: the post people tap to milk the cow (edited as people tap)."""
+    head = f"{COW} **A cow wandered in at {number}!**"
+    if len(names) >= most:
+        return f"{head} The pail is full: {MILK} for " + ", ".join(names) + "."
+    tap = f"First {most} to tap the {COW} below get a bonus {MILK} (1 gift)."
+    got = f"\n{MILK} {len(names)}/{most}: " + ", ".join(names) if names else ""
+    return f"{head} {tap}{got}"
+
+
+def spoiled_text(number, start):
+    return (f"{SPOILED} **Spoiled milk at {number}!** Pour it out: the hidden numbers are reshuffled "
+            f"and the round starts over.\n🔔 New round: start counting at **{start}**!")
+
+
 def bird_hint(number, targets):
     """Day 4 call at multiples of 10: how near the closest hidden number is."""
     if not targets or number % 10 != 0:
@@ -319,8 +354,8 @@ def verse_text(day, target_max, gift_leaders):
         sung_verse(day),
         "",
         f"📜 **Today's rule:** {rules.rule}",
-        f"🎁 Hit a hidden number to win **{rules.gift_line}** "
-        f"({day} gift{'s' if day > 1 else ''}).",
+        rules.prize or f"🎁 Hit a hidden number to win **{rules.gift_line}** "
+                       f"({day} gift{'s' if day > 1 else ''}).",
         f"🔔 New round: start counting at `{start}`!",
     ]
     if gift_leaders:
