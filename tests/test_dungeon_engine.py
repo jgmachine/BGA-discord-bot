@@ -1159,7 +1159,7 @@ def test_a_sweep_hits_everyone_and_a_guard_only_covers_themselves():
 
 
 def test_curled_up_takes_half_and_impale_goes_straight_through():
-    d, store, m = intent_room(64, players=((1, "workshop-hammer"), (2, "peppermint-pole")))
+    d, store, m = intent_room(66, players=((1, "workshop-hammer"), (2, "peppermint-pole")))
     sure_hits(d)
     m.intent = {"kind": "shield", "target": 0}
     p = store.get_player(2)

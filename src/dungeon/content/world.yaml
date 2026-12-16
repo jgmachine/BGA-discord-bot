@@ -29,6 +29,38 @@ zones:
         name: The Elf Bunkhouse
         art: rooms/elf-bunkhouse
         flavor: Hundreds of tiny beds, all empty. All still warm.
+      ornament-foundry:
+        name: The Ornament Foundry
+        art: rooms/ornament-foundry
+        flavor: Furnaces glow behind racks of glass baubles. In one of them, a tiny face is watching.
+      candy-cane-mill:
+        name: The Candy Cane Mill
+        art: rooms/candy-cane-mill
+        flavor: Gears groan as giant taffy stretches over iron hooks. The air tastes of peppermint and rust.
+      stocking-loft:
+        name: The Stocking Loft
+        art: rooms/stocking-loft
+        flavor: Thousands of stockings hang from the rafters. Some of them are full. One of them kicks.
+      music-box-parlor:
+        name: The Music Box Parlor
+        art: rooms/music-box-parlor
+        flavor: Every music box is open and playing a different tune. Nobody wound them.
+      letter-room:
+        name: The Letter Room
+        art: rooms/letter-room
+        flavor: Drifts of children's letters cover the floor. One envelope is crawling toward the door.
+      snow-globe-gallery:
+        name: The Snow Globe Gallery
+        art: rooms/snow-globe-gallery
+        flavor: The snow swirls in every globe, though nothing shook them. The tiny people inside wave for help.
+      old-stables:
+        name: The Old Stables
+        art: rooms/old-stables
+        flavor: Empty stalls, deep claw marks, and a sleigh harness swinging in no wind at all.
+      cocoa-kitchen:
+        name: The Cocoa Kitchen
+        art: rooms/cocoa-kitchen
+        flavor: Cauldrons of cocoa bubble over open fires. The marshmallows lean closer when you're not looking.
     boss_rooms:
       nutcrackers-gate:
         name: The Nutcracker's Gate

@@ -293,6 +293,8 @@ class Dungeon:
         self._party = None  # during a round: user id -> Player, so everyone's changes stick
         self._lines = None  # during a round: the round's log
         self._fresh = set()  # during a round: (user id, effect) put on someone this round
+        self._dealt = {}    # during a round: (user id, problem id) -> damage or progress, for the scene
+        self._moves = {}    # during a round: monster id -> what it did (attacking, winding, ...)
 
     # --- helpers -------------------------------------------------------------
     def _save(self):
@@ -1082,7 +1084,8 @@ class Dungeon:
                 self._fail(now)
             if exp.active:
                 self._enter(pick)
-            exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": exp.room.floor}])[-LOG_KEEP:]
+            exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": exp.room.floor,
+                                     "run": exp.number, "round_no": exp.round_no}])[-LOG_KEEP:]
             self._record("crossroads", fork_room, title, before, now)
             exp.orders = {}
         finally:
@@ -1114,6 +1117,7 @@ class Dungeon:
         attackers = {}
         guard = None
         acted = []
+        self._dealt, self._moves = {}, {}
         try:
             for player in list(self._party.values()):
                 if player.user_id not in exp.members:
@@ -1121,6 +1125,7 @@ class Dungeon:
                 if player.effects.pop("daze", None):
                     self._log(f"😵 **{player.name}** is still seeing stars and loses the round.")
                     continue
+                progress = {f.pid: f.done for f in room.problems}
                 verb, target = self._resolve_order(player)
                 if verb is None:
                     self._log(f"💤 **{player.name}** stands around, waiting for orders.")
@@ -1142,6 +1147,11 @@ class Dungeon:
                     self._do_special(player, target)
                 else:
                     getattr(self, f"_do_{verb}")(player, target)
+                for f in room.problems:  # whatever this person's move did to each problem
+                    gained = f.done - progress.get(f.pid, 0)
+                    if gained > 0:
+                        key = (player.user_id, f.pid)
+                        self._dealt[key] = self._dealt.get(key, 0) + gained
                 if not self.open_problems_required():
                     break
             if self.open_problems_required():
@@ -1165,7 +1175,9 @@ class Dungeon:
                 self._clear_room(now)
             if exp.active and exp.room is room and not room.cleared:
                 self._plan_all()  # what each monster does next round, for the board
-            exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": room.floor}])[-LOG_KEEP:]
+            scene = self._scene(room, title, before)
+            exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": room.floor,
+                                     "run": exp.number, "round_no": exp.round_no, "scene": scene}])[-LOG_KEEP:]
             self._record("room", room, title, before, now)
             exp.orders = {}  # a move counts for one round
         finally:
@@ -1207,9 +1219,71 @@ class Dungeon:
                     "floor": room.floor, "step": room.number, "room_kind": room.kind,
                     "template": room.template, "room_round": room.rounds, "title": title,
                     "before": before, "after": self._snapshot(room), "cleared": room.cleared,
-                    "status": exp.status, "moved_on": exp.room is not room, "lines": list(self._lines)})
+                    "status": exp.status, "moved_on": exp.room is not room, "lines": list(self._lines),
+                    "dealt": [[uid, pid, amount] for (uid, pid), amount in self._dealt.items()],
+                    "moves": dict(self._moves)})
         except Exception:  # noqa: BLE001 - history is a nice-to-have
             logging.getLogger(__name__).exception("Couldn't record a dungeon round")
+
+    # --- the scene: everything the round's picture needs, drawn later from this alone ---
+
+    NEXT_WORDS = {"single": "goes for {who}", "sweep": "hits everyone", "windup": "winds up a huge blow",
+                  "charged": "HUGE BLOW on {who}!", "shield": "curls up", "summon": "calls for backup"}
+
+    def _scene(self, room, title, before):
+        """What happened this round, as data: the foes (with the state their picture should
+        show), and each person with what they did and the damage they dealt to which foe."""
+        exp = self.exp
+        was = {f["pid"]: f for f in before["foes"]}
+        foes = []
+        for f in room.problems:
+            if f.pid in was and was[f.pid]["resolved"]:
+                continue  # dealt with before this round: off the stage
+            need = self.need(f)
+            left = max(0, need - f.done)
+            if f.kind == "monster":
+                art = self.content.monsters[f.ref].art
+            else:
+                art = self.content.obstacles[f.ref].art if f.ref in self.content.obstacles else ""
+            it = f.intent or {}
+            target = self.player(it["target"]) if it.get("target") else None
+            nxt = self.NEXT_WORDS.get(it.get("kind"), "")
+            foes.append({"pid": f.pid, "kind": f.kind, "name": f.name, "emoji": f.emoji, "art": art,
+                         "size": need, "left": left, "boss": f.boss,
+                         "state": self.foe_state(f, need, left),
+                         "next": "" if f.resolved else nxt.format(who=target.name if target else "someone")})
+        hp_before = {p["id"]: p["hp"] for p in before["party"]}
+        people = []
+        for p in before["party"]:
+            uid = p["id"]
+            now_p = (self._party or {}).get(uid) or self.player(uid)
+            order = (p["order"] or "").partition(":")[0]
+            dealt = {str(pid): amount for (who, pid), amount in self._dealt.items() if who == uid}
+            hp = now_p.hp if now_p else p["hp"]
+            people.append({"id": uid, "name": p["name"], "hp": max(0, hp), "max_hp": p["max_hp"],
+                           "was": hp_before.get(uid, hp), "move": order or "idle",
+                           "dealt": dealt, "fell": uid not in exp.members,
+                           "stamina": now_p.stamina if now_p else 0})
+        return {"title": title, "room": room.template, "art": self.content.rooms[room.template].art,
+                "lives": [exp.candle, exp.candle_max], "foes": foes, "people": people}
+
+    def foe_state(self, f, need, left):
+        """Which picture a foe shows: defeated, stunned, winding up, attacking, battered, hurt, or calm."""
+        if f.resolved:
+            return "defeated"
+        if f.kind != "monster":
+            return "calm"
+        move = self._moves.get(f.pid)
+        frac = left / need if need else 1
+        if f.stunned or move == "stunned":
+            return "stunned"
+        if (f.intent or {}).get("kind") == "charged" or move == "winding":
+            return "winding"
+        if frac <= 0.3:
+            return "battered"
+        if move == "attacking":
+            return "attacking"
+        return "hurt" if frac <= 0.7 else "calm"
 
     def _grant_xp(self, player, amount):
         """XP (with gear bonuses and the veteran cut); level-ups are announced in the log."""
@@ -1598,7 +1672,10 @@ class Dungeon:
         strikes = -(-len(party) // STRIKES_PER)  # a bigger party draws more blows
         for m in self.open_problems("monster"):
             kind = m.intent.get("kind", "single")
+            self._moves[m.pid] = {"windup": "winding", "charged": "attacking", "sweep": "attacking",
+                                  "shield": "shield", "summon": "summon"}.get(kind, "striking")
             if m.stunned:
+                self._moves[m.pid] = "stunned"
                 m.stunned = False
                 broke = " **Its wind-up is broken!**" if kind in ("windup", "charged") else ""
                 self._log(f"😵 {m.emoji} {m.name} is too dazed to strike back.{broke}")

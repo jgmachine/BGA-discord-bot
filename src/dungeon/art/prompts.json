@@ -39,9 +39,44 @@
     "icons/boss": "Map token for a storybook dungeon map: a round antique bronze medallion, centered and filling about 80% of the frame, on a plain flat pure-black background with nothing else around it. Painted and embossed on its face: a jagged iron crown wreathed in holly and dripping red candle wax. One bold, simple silhouette that reads clearly at very small size.",
     "icons/unknown": "Map token for a storybook dungeon map: a round antique bronze medallion, centered and filling about 80% of the frame, on a plain flat pure-black background with nothing else around it. Painted and embossed on its face: a swirl of dark snowy fog with one faint glowing eye peering out. One bold, simple silhouette that reads clearly at very small size.",
     "icons/party": "Map token for a storybook dungeon map: a round antique bronze medallion, centered and filling about 80% of the frame, on a plain flat pure-black background with nothing else around it. Painted and embossed on its face: a single lit red candle in a small brass holder, its flame bright and warm. One bold, simple silhouette that reads clearly at very small size.",
-    "maps/workshop": "Scene: an aged parchment map of the tunnels beneath the North Pole workshop, seen from directly above. Stained, creased paper with scorched edges; faint sepia ink sketches of gears, pipes, toy parts and little arched doorways around the margins; a large, mostly empty, softly textured middle where routes will be drawn later. Wide landscape composition with no single focal subject. Warm candlelight on the paper, darker vignette at the edges."
+    "maps/workshop": "Scene: an aged parchment map of the tunnels beneath the North Pole workshop, seen from directly above. Stained, creased paper with scorched edges; faint sepia ink sketches of gears, pipes, toy parts and little arched doorways around the margins; a large, mostly empty, softly textured middle where routes will be drawn later. Wide landscape composition with no single focal subject. Warm candlelight on the paper, darker vignette at the edges.",
+    "rooms/ornament-foundry": "Scene: The Ornament Foundry in the Toy Workshop. Glassblowing furnaces glow orange in the gloom, racks of half-finished glass baubles hang from hooks, molten glass drips from a long pipe left on a bench, and in one bauble a tiny face is pressed against the glass. Tone: warm, hypnotic, uneasy.",
+    "rooms/candy-cane-mill": "Scene: The Candy Cane Mill in the Toy Workshop. Enormous red-and-white taffy pulled over iron hooks by creaking gears, sugar dust hanging in the air, giant striped canes stacked like lumber, and a sticky trail leading under the machinery. Tone: sweet, mechanical, faintly menacing.",
+    "rooms/stocking-loft": "Scene: The Stocking Loft in the Toy Workshop. Thousands of knitted stockings hang from the rafters of a dim attic in long rows, some stretched by lumpy shapes, one stocking clearly kicking, dust motes in a shaft of moonlight. Tone: cozy turned creepy.",
+    "rooms/music-box-parlor": "Scene: The Music Box Parlor in the Toy Workshop. A velvet room crowded with open music boxes on every table and shelf, tiny ballerinas and soldiers turning with no one to wind them, a large music box in the center with its lid open onto darkness. Tone: dreamy, eerie.",
+    "rooms/letter-room": "Scene: The Letter Room in the Toy Workshop. Towering wooden pigeonholes stuffed with children's letters, drifts of envelopes covering the floor like snow, a sorting desk with a candle burned low, and one envelope crawling across the floor on its own. Tone: wistful, strange.",
+    "rooms/snow-globe-gallery": "Scene: The Snow Globe Gallery in the Toy Workshop. Long shelves of snow globes of every size, the snow inside swirling though nothing has shaken them, tiny figures inside pressed against the glass, one giant globe cracked and leaking. Tone: magical, trapped, quietly sinister.",
+    "rooms/old-stables": "Scene: The Old Stables beneath the Toy Workshop. Empty wooden stalls with deep claw scratches, straw on a cold stone floor, a heavy sleigh harness swinging slowly though there is no wind, frost on the iron bells. Tone: abandoned, cold, watchful.",
+    "rooms/cocoa-kitchen": "Scene: The Cocoa Kitchen in the Toy Workshop. Great copper cauldrons of bubbling hot cocoa over open fires, towers of marshmallows that seem to lean toward the viewer, ladles and mugs everywhere, steam curling into shapes. Tone: cozy, rich, a little too alive."
   },
   "sizes": {
     "maps/workshop": "1536x1024"
+  },
+  "states": {
+    "keep": "Use the reference image as the same character. Keep this exact creature: its design, colors, materials and costume, and keep the lighting, the camera angle, the framing and the background exactly as they are. The creature: {subject} Change only its state: ",
+    "changes": {
+      "hurt": "it has taken a beating: clear fresh damage that fits what it is made of (gashes, cracks, chips, tears, dents or loose threads), and it looks angry.",
+      "battered": "it is nearly beaten: badly broken and falling apart in a way that fits what it is made of, slumped and sagging, one part hanging loose, with a wide, desperate look.",
+      "winding": "it is winding up a devastating attack: rearing back or coiling, its weapon or claws raised high, a hot red glow building around it, eyes blazing. Clearly about to strike.",
+      "attacking": "it is mid-attack, lunging toward the viewer with its weapon, claws or body, a sense of motion, debris flying, fury.",
+      "stunned": "it is stunned: off-balance or toppled over, dazed and unfocused, with a few small golden sparkles circling above its head. A comical daze.",
+      "defeated": "it is defeated: collapsed and broken on the floor, lifeless and still, with a thin wisp of smoke or dust rising."
+    },
+    "of": [
+      "monsters/nutcracker-sentry",
+      "monsters/breathing-present",
+      "monsters/wind-up-soldier",
+      "monsters/gingerbread-grunt",
+      "monsters/clockwork-mice",
+      "monsters/feral-teddy",
+      "monsters/paint-imp",
+      "monsters/tinsel-serpent",
+      "monsters/rogue-rocking-horse",
+      "monsters/runaway-toy-train",
+      "monsters/marionette-elf",
+      "monsters/ginger-snapper",
+      "monsters/porcelain-doll",
+      "bosses/krampus"
+    ]
   }
 }

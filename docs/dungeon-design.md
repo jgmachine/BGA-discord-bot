@@ -346,6 +346,30 @@ An item is a **base item + rarity + random bonuses** drawn from tables:
   chips away at all week. Everyone who contributed gets rewards.
 - **Leaderboards:** deepest floor, most rooms cleared, most generous gifter.
 
+## The round picture (scene)
+
+Each fight round posts **one picture and a line or two**, not a wall of text. The full
+play-by-play is behind a 📜 button, shown privately.
+
+- **The picture** (`src/dungeon/scene.py`) is drawn from the round's scene data
+  (`Dungeon._scene`, stored on the round's log), so it can be drawn whenever it's posted.
+  The room's painting sits blurred behind; each foe gets its own frame; the people who hit
+  a foe are gathered under it with the damage they did (the biggest hitter is MVP); everyone
+  else (guarding, bandaging, idle, fallen) sits in a strip along the bottom. Each portrait is
+  ringed by that person's HP. With a crowd, rows stop at three per foe and the rest show as
+  "+N more", so 20+ people fit.
+- **Foes change as the fight goes.** Every monster has painted states besides its portrait:
+  hurt, battered, winding up, attacking, stunned and defeated (`art/<folder>/states/`). The
+  state comes from `Dungeon.foe_state`: defeated, then stunned, then winding up, then battered
+  (30% or less left), then attacking (a sweep or a huge blow), then hurt (70% or less), else calm.
+  The board's monster picture uses the same state. A state without a painting falls back to
+  the portrait.
+- **Damage is credited per person and foe** by comparing each problem's progress before and
+  after that person's move, so splashes and specials count without bookkeeping in every move.
+- **History.** Every round is kept in `dungeon_history` (who picked what and when, HP, foes,
+  intents, damage per person, the log lines). `/dungeon_history` gives admins a JSON-lines file
+  to look at how games go; the 📜 button reads the round's lines from it.
+
 ## How it lives in Discord
 
 - **The room message is the lobby.** Each room is a new message in the dungeon

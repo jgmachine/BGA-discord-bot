@@ -3,6 +3,7 @@ panels, character sheets and the loop that runs rounds on the hour. The game rul
 live in engine/."""
 import asyncio
 import io
+import json
 import logging
 import time
 
@@ -81,11 +82,21 @@ class DungeonCog(commands.Cog):
             channel = self.channel()
             for log in logs:  # each round's story, then the board moves below it
                 if channel is not None:
-                    await channel.send(view=render.round_log_view(self.dungeon, log), allowed_mentions=NO_PINGS)
+                    await self.post_round(channel, log)
             await self.sync_message(repost=bool(logs))
             await self.post_run_record()
         except Exception:
             logger.exception("Dungeon loop failed")
+
+    async def post_round(self, channel, log):
+        """A round: its picture and a line or two (or, without a picture, its words)."""
+        try:
+            files = await asyncio.to_thread(render.round_files, log)
+        except Exception:
+            logger.exception("Couldn't draw the round's scene; posting words instead")
+            files = []
+        await channel.send(view=render.round_log_view(self.dungeon, log, pictured=bool(files)),
+                           files=files, allowed_mentions=NO_PINGS)
 
     @loop.before_loop
     async def _before_loop(self):
@@ -261,6 +272,16 @@ class DungeonCog(commands.Cog):
         d = self.dungeon
         if cid == "dgn:me":
             await self.open_panel(interaction)
+            return
+        if cid.startswith("dgn:log:"):  # a round's full play-by-play, just for you
+            _, _, run, round_no = cid.split(":")
+            entry = self.db.round_entry(int(run), int(round_no))
+            if entry is None:
+                await interaction.response.send_message("That round's play-by-play isn't kept anymore.",
+                                                        ephemeral=True)
+            else:
+                await interaction.response.send_message(
+                    view=render.round_details_view(d, json.loads(entry)), ephemeral=True)
             return
         if cid == "dgn:map":
             async with self.lock:
