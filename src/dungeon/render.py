@@ -4,7 +4,7 @@ import io
 
 import discord
 
-from . import mapdraw
+from . import mapdraw, scene
 from .engine import characters as ch
 from .engine.content import ART_DIR
 from .engine.expedition import EFFECT_ICONS, EFFECT_WORDS, ROOM_KINDS
@@ -116,8 +116,11 @@ def gallery_art(d):
     out = [("room", d.room_def().art)]
     foes = sorted((p for p in exp.room.problems if p.kind == "monster"),
                   key=lambda p: (not p.boss, -p.size, p.pid))
-    if foes:
-        out.append(("foe1", d.content.monsters[foes[0].ref].art))
+    if foes:  # in the painting for how it's doing (hurt, winding up, stunned...)
+        top = foes[0]
+        need = d.need(top)
+        state = d.foe_state(top, need, max(0, need - top.done))
+        out.append(("foe1", scene.state_art(d.content.monsters[top.ref].art, state)))
     out = [(key, art) for key, art in out if art_path(art)]
     return out + ([(MAP, MAP)] if exp.nodes else [])
 
@@ -181,7 +184,7 @@ def _room_layout(d, now, attached, party_lines, between_lines):
         header = (f"## Floor {exp.room.floor} · 🚪 The way forks\n*Paths lead off into the dark. "
                   f"Everyone gets a vote; the doors open on the hour.*\n-# Run #{exp.number} · {BETA}")
     elif exp.active:
-        header = (f"## Floor {exp.room.floor} · {room.name}\n*{room.flavor}*\n"
+        header = (f"## {d.place()} · {room.name}\n*{room.flavor}*\n"
                   f"-# {where} · Run #{exp.number} · {BETA}")
     else:
         header = (f"## {STATUS_TITLES[exp.status].format(n=exp.number)}\n"
@@ -207,7 +210,7 @@ def _room_layout(d, now, attached, party_lines, between_lines):
     ready = sum(1 for uid in exp.members if d.order_of(uid))
     who = (f"**{ready} of {len(exp.members)}** ready" if exp.members else "nobody's in the fight yet")
     box.add_item(discord.ui.TextDisplay(f"### ⏳ Next round <t:{nxt}:R>\n"
-                                        f"-# Round {exp.round_no + 1} at <t:{nxt}:t> · {who}"))
+                                        f"-# {d.next_round_label()} at <t:{nxt}:t> · {who}"))
     box.add_item(discord.ui.Separator())
     if crossroads:
         box.add_item(discord.ui.TextDisplay(fork_text(d)))
@@ -294,8 +297,65 @@ def party_text(d, now, max_lines=MAX_PARTY_LINES):
 
 # --- round logs ----------------------------------------------------------------
 
-def round_log_view(d, log):
-    """One round's story, both ways, as its own message in the channel."""
+SCENE_FILE = "scene.webp"
+NOTABLE = ("💡", "⭐", "🏁", "🎁", "➡️", "💥 **Ambush", "🕯️", "🚪 **p", "🏆")
+
+
+def round_files(log):
+    """The round's picture, if it has a scene (room rounds do; a crossroads is just words)."""
+    if not log.get("scene"):
+        return []
+    return [discord.File(io.BytesIO(scene.draw_scene(log["scene"])), filename=SCENE_FILE)]
+
+
+def round_summary(log):
+    """A line or two for under the picture: the big hit, what went down, who fell, and the
+    rare lines worth reading (discoveries, level-ups, a new room)."""
+    sc = log.get("scene") or {}
+    people = sc.get("people", [])
+    parts = []
+    totals = sorted(((sum(p.get("dealt", {}).values()), p["name"]) for p in people), reverse=True)
+    if totals and totals[0][0] > 0:
+        parts.append(f"💥 **{totals[0][1]}** hit hardest: **−{totals[0][0]}**")
+    for f in sc.get("foes", []):
+        if f.get("state") == "defeated":
+            parts.append(f"🏆 {f['emoji']} {f['name']} is down")
+        elif f.get("state") == "winding":
+            parts.append(f"⏳ {f['emoji']} {f['name']} is winding up!")
+        elif f.get("state") == "stunned":
+            parts.append(f"😵 {f['name']} is stunned")
+    fell = [p["name"] for p in people if p.get("fell") and p.get("was", 0) > 0]
+    if fell:
+        parts.append("🪦 " + ", ".join(f"**{n}**" for n in fell) + " fell")
+    lost = sum(max(0, p.get("was", 0) - p["hp"]) for p in people)
+    if lost:
+        parts.append(f"🩸 the party took **−{lost}**")
+    if not parts:
+        parts.append("*A quiet round.*")
+    notable = [line for line in log.get("lines", []) if line.startswith(NOTABLE)
+               and "stands around" not in line][:4]
+    return "\n".join([" · ".join(parts)] + notable)
+
+
+def round_log_view(d, log, pictured=False):
+    """One round as its own message in the channel. With a picture: the picture, a line or
+    two, and a button for the full play-by-play. Without: the play-by-play itself."""
+    if pictured:
+        view = discord.ui.LayoutView(timeout=None)
+        zone = d.content.floors[log.get("floor", 1)].zone if log.get("floor") in d.content.floors else None
+        box = discord.ui.Container(accent_colour=ZONE_COLORS.get(zone, 0x2B6CB0))
+        box.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{SCENE_FILE}")))
+        box.add_item(discord.ui.TextDisplay(round_summary(log)[:TEXT_LIMIT]))
+        if log.get("run") and log.get("round_no"):
+            box.add_item(discord.ui.ActionRow(
+                _button(f"dgn:log:{log['run']}:{log['round_no']}", "📜", "Play-by-play")))
+        view.add_item(box)
+        return view
+    return round_details_view(d, log)
+
+
+def round_details_view(d, log):
+    """One round's whole story, in words."""
     view = discord.ui.LayoutView(timeout=None)
     zone = d.content.floors[log.get("floor", 1)].zone if log.get("floor") in d.content.floors else None
     box = discord.ui.Container(accent_colour=ZONE_COLORS.get(zone, 0x2B6CB0))
@@ -338,7 +398,7 @@ def orders_panel(d, player, message, now):
     status = []
     if active:
         nxt = int(exp.next_round_at)
-        status.append(f"⏳ **Round {exp.round_no + 1}** <t:{nxt}:R> *(<t:{nxt}:t>)*")
+        status.append(f"⏳ **{d.next_round_label()}** <t:{nxt}:R> *(<t:{nxt}:t>)*")
     icon, word = ch.DAMAGE_TYPES[s["dtype"]]
     if inside:
         status.append(f"❤️ **{max(0, min(player.hp, s['max_hp']))}/{s['max_hp']}** HP · ⚡ **{player.stamina}**/"

@@ -33,6 +33,7 @@ Combat is meant to feel real and to need a party:
   sized for the full party. Players are never told the number: the board only hints
   that more hands would help. If everyone in the fight falls, the monsters recover.
 """
+import logging
 import math
 import random
 from dataclasses import asdict, dataclass, field, fields
@@ -183,6 +184,7 @@ class Room:
     node: str = ""           # its place on the run's map ("" for a floor's entrance)
     kind: str = "fight"      # fight | elite | treasure | hearth | odd | boss | entrance
     ambush: bool = False     # a 🎁 treasure room whose chest turned out to be a setup
+    rounds: int = 0          # rounds fought in this room ("Floor 3-2 · … · Round 3")
 
 
 @dataclass
@@ -225,6 +227,8 @@ class Expedition:
     def from_dict(cls, data):
         data = _known(cls, data)
         room = _known(Room, data["room"])
+        if "rounds" not in room:  # saved before rooms counted their own rounds
+            room["rounds"] = max(room.get("participants", {}).values(), default=0)
         room["problems"] = [Problem(**_known(Problem, p)) for p in room["problems"]]
         data["room"] = Room(**room)
         if data.get("status") not in ("active", "victory", "failed", "abandoned"):
@@ -249,6 +253,7 @@ class MemoryStore:
     def __init__(self):
         self.players = {}
         self.expedition = None
+        self.history = []  # every round played, for looking back at how games go
 
     def get_player(self, user_id):
         data = self.players.get(user_id)
@@ -262,6 +267,9 @@ class MemoryStore:
 
     def save_expedition(self, data):
         self.expedition = data
+
+    def record_round(self, entry):
+        self.history.append(entry)
 
 
 ORDER_VERBS = {"attack": "monster", "pick": "lock", "disarm": "trap", "wrangle": "hazard", "investigate": "odd"}
@@ -285,6 +293,8 @@ class Dungeon:
         self._party = None  # during a round: user id -> Player, so everyone's changes stick
         self._lines = None  # during a round: the round's log
         self._fresh = set()  # during a round: (user id, effect) put on someone this round
+        self._dealt = {}    # during a round: (user id, problem id) -> damage or progress, for the scene
+        self._moves = {}    # during a round: monster id -> what it did (attacking, winding, ...)
 
     # --- helpers -------------------------------------------------------------
     def _save(self):
@@ -557,6 +567,20 @@ class Dungeon:
         place = where[min(k, len(where) - 1)] if len(options) > 1 else "only"
         emoji, label = ROOM_KINDS[self.node_kind(nid)]
         return f"the {place} path ({emoji} {label})" if node else "a path"
+
+    def place(self, room=None):
+        """'Floor 3-2': the floor, and how many rooms in (0 is the floor's entrance)."""
+        room = room or self.exp.room
+        return f"Floor {room.floor}-{room.number}" if room.number else f"Floor {room.floor}"
+
+    def at_fork(self):
+        """True while the party is choosing a way on (a crossroads, or a floor's entrance)."""
+        exp = self.exp
+        return exp.active and (exp.phase == "crossroads" or exp.room.kind == "entrance")
+
+    def next_round_label(self):
+        """'Round 4' of the fight in this room, or 'The vote' at a fork."""
+        return "The vote" if self.at_fork() else f"Round {self.exp.room.rounds + 1}"
 
     def _offer(self, choices):
         """The way on: straight in if there's one, else an hour at the crossroads to vote."""
@@ -920,7 +944,8 @@ class Dungeon:
         self.store.save_player(player)
         self._save()
         lead = (f"🚪 You're in, until floor {exp.room.floor} is done. " if joined else "")
-        return Result(True, f"{lead}Your move for round {exp.round_no + 1}: **{self.order_label(order, player)}**.")
+        return Result(True, f"{lead}Your move for {self.next_round_label().lower()}: "
+                            f"**{self.order_label(order, player)}**.")
 
     def _join(self, player, now):
         until = self.recovering(player, now)
@@ -1020,7 +1045,9 @@ class Dungeon:
         self._party = {p.user_id: p for p in (self.store.get_player(uid) for uid in exp.members) if p}
         self._fresh = set()
         exp.members = [uid for uid in exp.members if uid in self._party]
-        title = f"Round {exp.round_no} · Floor {exp.room.floor} · At the crossroads"
+        title = f"Floor {exp.room.floor} · At the crossroads"
+        fork_room, before = exp.room, self._snapshot(exp.room)
+        before["choices"] = {c: self.node_kind(c) for c in exp.choices}
         try:
             for player in list(self._party.values()):
                 if player.user_id not in exp.members:
@@ -1057,7 +1084,9 @@ class Dungeon:
                 self._fail(now)
             if exp.active:
                 self._enter(pick)
-            exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": exp.room.floor}])[-LOG_KEEP:]
+            exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": exp.room.floor,
+                                     "run": exp.number, "round_no": exp.round_no}])[-LOG_KEEP:]
+            self._record("crossroads", fork_room, title, before, now)
             exp.orders = {}
         finally:
             for p in self._party.values():
@@ -1073,6 +1102,7 @@ class Dungeon:
         exp = self.exp
         room = exp.room
         exp.round_no += 1
+        room.rounds += 1
         self._burn()
         exp.last_activity_at = now
         self._lines = list(exp.between)
@@ -1080,12 +1110,14 @@ class Dungeon:
         self._party = {p.user_id: p for p in (self.store.get_player(uid) for uid in exp.members) if p}
         self._fresh = set()  # (user id, effect) put on someone this round: it starts counting next round
         exp.members = [uid for uid in exp.members if uid in self._party]
-        title = f"Round {exp.round_no} · Floor {room.floor} · {self.room_def().name}"
+        title = f"{self.place(room)} · {self.room_def().name} · Round {room.rounds}"
         for p in self._party.values():
             self._clamp(p)
+        before = self._snapshot(room)
         attackers = {}
         guard = None
         acted = []
+        self._dealt, self._moves = {}, {}
         try:
             for player in list(self._party.values()):
                 if player.user_id not in exp.members:
@@ -1093,6 +1125,7 @@ class Dungeon:
                 if player.effects.pop("daze", None):
                     self._log(f"😵 **{player.name}** is still seeing stars and loses the round.")
                     continue
+                progress = {f.pid: f.done for f in room.problems}
                 verb, target = self._resolve_order(player)
                 if verb is None:
                     self._log(f"💤 **{player.name}** stands around, waiting for orders.")
@@ -1114,6 +1147,11 @@ class Dungeon:
                     self._do_special(player, target)
                 else:
                     getattr(self, f"_do_{verb}")(player, target)
+                for f in room.problems:  # whatever this person's move did to each problem
+                    gained = f.done - progress.get(f.pid, 0)
+                    if gained > 0:
+                        key = (player.user_id, f.pid)
+                        self._dealt[key] = self._dealt.get(key, 0) + gained
                 if not self.open_problems_required():
                     break
             if self.open_problems_required():
@@ -1137,7 +1175,10 @@ class Dungeon:
                 self._clear_room(now)
             if exp.active and exp.room is room and not room.cleared:
                 self._plan_all()  # what each monster does next round, for the board
-            exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": room.floor}])[-LOG_KEEP:]
+            scene = self._scene(room, title, before)
+            exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": room.floor,
+                                     "run": exp.number, "round_no": exp.round_no, "scene": scene}])[-LOG_KEEP:]
+            self._record("room", room, title, before, now)
             exp.orders = {}  # a move counts for one round
         finally:
             for p in self._party.values():
@@ -1145,6 +1186,104 @@ class Dungeon:
             self._party, self._lines, self._fresh = None, None, set()
         exp.next_round_at = next_round_time(now)
         self._save()
+
+    # --- history: every round, kept for looking back at how games go -------------
+
+    def _snapshot(self, room):
+        """Who's in, what they picked, and what they're up against, at this moment."""
+        exp = self.exp
+        party = []
+        for uid in exp.members:
+            p = (self._party or {}).get(uid) or self.player(uid)
+            if not p:
+                continue
+            seen = exp.last_seen.get(str(uid))
+            party.append({"id": uid, "name": p.name, "level": p.level, "hp": p.hp,
+                          "max_hp": self.stats(p)["max_hp"], "stamina": p.stamina,
+                          "effects": sorted(p.effects), "order": exp.orders.get(str(uid)),
+                          "picked_at": int(seen) if seen else None})
+        foes = [{"pid": f.pid, "kind": f.kind, "ref": f.ref, "name": f.name, "twist": f.twist,
+                 "size": f.size, "done": f.done, "resolved": f.resolved, "failed": f.failed,
+                 "intent": f.intent.get("kind") if f.intent else None}
+                for f in room.problems]
+        return {"party": party, "foes": foes, "lives": exp.candle}
+
+    def _record(self, kind, room, title, before, now):
+        """Save this round to the store's history (if it keeps one). Never breaks a round."""
+        record = getattr(self.store, "record_round", None)
+        if not record:
+            return
+        exp = self.exp
+        try:
+            record({"at": int(now), "run": exp.number, "round_no": exp.round_no, "kind": kind,
+                    "floor": room.floor, "step": room.number, "room_kind": room.kind,
+                    "template": room.template, "room_round": room.rounds, "title": title,
+                    "before": before, "after": self._snapshot(room), "cleared": room.cleared,
+                    "status": exp.status, "moved_on": exp.room is not room, "lines": list(self._lines),
+                    "dealt": [[uid, pid, amount] for (uid, pid), amount in self._dealt.items()],
+                    "moves": dict(self._moves)})
+        except Exception:  # noqa: BLE001 - history is a nice-to-have
+            logging.getLogger(__name__).exception("Couldn't record a dungeon round")
+
+    # --- the scene: everything the round's picture needs, drawn later from this alone ---
+
+    NEXT_WORDS = {"single": "goes for {who}", "sweep": "hits everyone", "windup": "winds up a huge blow",
+                  "charged": "HUGE BLOW on {who}!", "shield": "curls up", "summon": "calls for backup"}
+
+    def _scene(self, room, title, before):
+        """What happened this round, as data: the foes (with the state their picture should
+        show), and each person with what they did and the damage they dealt to which foe."""
+        exp = self.exp
+        was = {f["pid"]: f for f in before["foes"]}
+        foes = []
+        for f in room.problems:
+            if f.pid in was and was[f.pid]["resolved"]:
+                continue  # dealt with before this round: off the stage
+            need = self.need(f)
+            left = max(0, need - f.done)
+            if f.kind == "monster":
+                art = self.content.monsters[f.ref].art
+            else:
+                art = self.content.obstacles[f.ref].art if f.ref in self.content.obstacles else ""
+            it = f.intent or {}
+            target = self.player(it["target"]) if it.get("target") else None
+            nxt = self.NEXT_WORDS.get(it.get("kind"), "")
+            foes.append({"pid": f.pid, "kind": f.kind, "name": f.name, "emoji": f.emoji, "art": art,
+                         "size": need, "left": left, "boss": f.boss,
+                         "state": self.foe_state(f, need, left),
+                         "next": "" if f.resolved else nxt.format(who=target.name if target else "someone")})
+        hp_before = {p["id"]: p["hp"] for p in before["party"]}
+        people = []
+        for p in before["party"]:
+            uid = p["id"]
+            now_p = (self._party or {}).get(uid) or self.player(uid)
+            order = (p["order"] or "").partition(":")[0]
+            dealt = {str(pid): amount for (who, pid), amount in self._dealt.items() if who == uid}
+            hp = now_p.hp if now_p else p["hp"]
+            people.append({"id": uid, "name": p["name"], "hp": max(0, hp), "max_hp": p["max_hp"],
+                           "was": hp_before.get(uid, hp), "move": order or "idle",
+                           "dealt": dealt, "fell": uid not in exp.members,
+                           "stamina": now_p.stamina if now_p else 0})
+        return {"title": title, "room": room.template, "art": self.content.rooms[room.template].art,
+                "lives": [exp.candle, exp.candle_max], "foes": foes, "people": people}
+
+    def foe_state(self, f, need, left):
+        """Which picture a foe shows: defeated, stunned, winding up, attacking, battered, hurt, or calm."""
+        if f.resolved:
+            return "defeated"
+        if f.kind != "monster":
+            return "calm"
+        move = self._moves.get(f.pid)
+        frac = left / need if need else 1
+        if f.stunned or move == "stunned":
+            return "stunned"
+        if (f.intent or {}).get("kind") == "charged" or move == "winding":
+            return "winding"
+        if frac <= 0.3:
+            return "battered"
+        if move == "attacking":
+            return "attacking"
+        return "hurt" if frac <= 0.7 else "calm"
 
     def _grant_xp(self, player, amount):
         """XP (with gear bonuses and the veteran cut); level-ups are announced in the log."""
@@ -1533,7 +1672,10 @@ class Dungeon:
         strikes = -(-len(party) // STRIKES_PER)  # a bigger party draws more blows
         for m in self.open_problems("monster"):
             kind = m.intent.get("kind", "single")
+            self._moves[m.pid] = {"windup": "winding", "charged": "attacking", "sweep": "attacking",
+                                  "shield": "shield", "summon": "summon"}.get(kind, "striking")
             if m.stunned:
+                self._moves[m.pid] = "stunned"
                 m.stunned = False
                 broke = " **Its wind-up is broken!**" if kind in ("windup", "charged") else ""
                 self._log(f"😵 {m.emoji} {m.name} is too dazed to strike back.{broke}")

@@ -8,6 +8,11 @@ without a file yet are rendered; delete a file (or pass --force) to redo it.
     python tools/render_art.py monsters/krampus   # just these (prefix match)
     python tools/render_art.py --dry-run          # list what would render
 
+State variants (a monster hurt, winding up, stunned...) are made by editing the
+monster's own portrait, so it stays the same creature: prompts.json "states" lists
+which portraits get them and what each state changes. They're saved next to the
+portrait as <folder>/states/<name>-<state>.webp, rendered once the portrait exists.
+
 Needs OPENAI_API_KEY in the environment or in .env, and Pillow.
 """
 import argparse
@@ -19,6 +24,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -28,6 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ART_DIR = ROOT / "src" / "dungeon" / "art"
 PROMPTS = ART_DIR / "prompts.json"
 API_URL = "https://api.openai.com/v1/images/generations"
+EDIT_URL = "https://api.openai.com/v1/images/edits"
 OUTPUT_PRICE_PER_TOKEN = 30 / 1_000_000  # image output tokens, Dec 2026
 
 
@@ -42,7 +49,41 @@ def api_key():
     sys.exit("OPENAI_API_KEY is not set (environment or .env)")
 
 
+def state_name(base, state):
+    """'monsters/feral-teddy' + 'hurt' -> 'monsters/states/feral-teddy-hurt'."""
+    folder, _, name = base.rpartition("/")
+    return f"{folder}/states/{name}-{state}"
+
+
+def _multipart(fields, files):
+    boundary = uuid.uuid4().hex
+    out = io.BytesIO()
+    for k, v in fields.items():
+        out.write(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    for k, (filename, data, ctype) in files.items():
+        out.write(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"; filename="{filename}"\r\n'
+                  f"Content-Type: {ctype}\r\n\r\n".encode())
+        out.write(data + b"\r\n")
+    out.write(f"--{boundary}--\r\n".encode())
+    return out.getvalue(), f"multipart/form-data; boundary={boundary}"
+
+
+def render_state(key, cfg, name, job):
+    """A state variant: the portrait edited into that state."""
+    base, change = job
+    png = io.BytesIO()
+    Image.open(ART_DIR / f"{base}.webp").convert("RGB").save(png, "PNG")
+    subject = cfg["images"][base].split(": ", 1)[-1]
+    prompt = f"{cfg['style']}\n\n{cfg['states']['keep'].format(subject=subject)}{change}"
+    body, ctype = _multipart({"model": cfg["model"], "prompt": prompt, "size": cfg["size"],
+                              "quality": cfg["quality"], "n": "1"},
+                             {"image": ("portrait.png", png.getvalue(), "image/png")})
+    return _send(EDIT_URL, key, body, ctype, name)
+
+
 def render(key, cfg, name, subject):
+    if isinstance(subject, tuple):
+        return render_state(key, cfg, name, subject)
     body = json.dumps({
         "model": cfg["model"],
         "prompt": f"{cfg['style']}\n\n{subject}",
@@ -50,8 +91,12 @@ def render(key, cfg, name, subject):
         "quality": cfg["quality"],
         "n": 1,
     }).encode()
-    request = urllib.request.Request(API_URL, data=body, headers={
-        "Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    return _send(API_URL, key, body, "application/json", name)
+
+
+def _send(url, key, body, ctype, name):
+    request = urllib.request.Request(url, data=body, headers={
+        "Authorization": f"Bearer {key}", "Content-Type": ctype})
     started = time.time()
     try:
         data = json.load(urllib.request.urlopen(request, timeout=300))
@@ -76,8 +121,14 @@ def main():
     args = parser.parse_args()
 
     cfg = json.loads(PROMPTS.read_text())
+    jobs = dict(cfg["images"])
+    states = cfg.get("states", {})
+    for base in states.get("of", []):
+        if (ART_DIR / f"{base}.webp").exists():  # variants are edits of the portrait
+            for state, change in states["changes"].items():
+                jobs[state_name(base, state)] = (base, change)
     todo = {
-        name: subject for name, subject in cfg["images"].items()
+        name: subject for name, subject in jobs.items()
         if (not args.only or any(name.startswith(p) for p in args.only))
         and (args.force or not (ART_DIR / f"{name}.webp").exists())
     }

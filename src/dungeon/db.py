@@ -21,6 +21,31 @@ class DungeonDatabase(BaseDatabase):
             )
         """)
 
+        self._execute("""
+            CREATE TABLE IF NOT EXISTS dungeon_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at INTEGER NOT NULL,
+                run INTEGER,
+                round_no INTEGER,
+                data TEXT NOT NULL
+            )
+        """)
+
+    def add_history(self, at, run, round_no, data):
+        self._execute("INSERT INTO dungeon_history (at, run, round_no, data) VALUES (?, ?, ?, ?)",
+                      (at, run, round_no, data))
+
+    def round_entry(self, run, round_no):
+        """One round's history entry (a JSON string), or None."""
+        rows = self._execute("SELECT data FROM dungeon_history WHERE run = ? AND round_no = ? "
+                             "ORDER BY id DESC LIMIT 1", (run, round_no))
+        return rows[0][0] if rows else None
+
+    def history(self, since=0):
+        """[(at, run, json)] rounds played since a time, oldest first."""
+        return self._execute("SELECT at, run, data FROM dungeon_history WHERE at >= ? ORDER BY id",
+                             (since,)) or []
+
     def reset_game(self):
         """Wipe characters and the expedition (a new version of the game). Keeps the
         message bookkeeping, so the old board is found and replaced."""
@@ -68,3 +93,6 @@ class SqliteStore:
 
     def save_expedition(self, data):
         self.db.set_state("expedition", json.dumps(data) if data else None)
+
+    def record_round(self, entry):
+        self.db.add_history(entry["at"], entry["run"], entry["round_no"], json.dumps(entry))

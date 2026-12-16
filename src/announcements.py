@@ -79,6 +79,21 @@ ANNOUNCEMENTS = [
             "in your party; in town, to anyone. Uniques stay with whoever found them.",
         ],
     },
+    {
+        "id": "2026-12-15-dungeon-round-pictures",
+        "date": "2026-12-15",
+        "channel": "dungeon",
+        "title": "Every round is a picture now",
+        "lines": [
+            "🖼️ **Each round posts one picture** instead of a wall of text: every monster in its own "
+            "frame, and under it the people who hit it, with their damage. The biggest hitter gets **MVP**.",
+            "🎭 **Monsters change as the fight goes.** They look hurt, then battered, glow red as they "
+            "wind up, lunge when they attack, see stars when stunned, and lie broken when they're beaten.",
+            "📜 Want every swing? Tap **Play-by-play** under the picture.",
+            "🗺️ Rooms are named by where they are now, like **Floor 3-2**, and the round count starts "
+            "over in each room. Eight new rooms to fight through, too.",
+        ],
+    },
 ]
 
 

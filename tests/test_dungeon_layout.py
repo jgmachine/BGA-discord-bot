@@ -132,7 +132,66 @@ def test_the_board_shows_intents_stamina_and_lives_and_the_panel_a_special():
     asyncio.run(run())
 
 
+def random_scene(rng):
+    states = ["calm", "hurt", "battered", "winding", "attacking", "stunned", "defeated"]
+    refs = list(CONTENT.monsters)
+    foes = [{"pid": i, "kind": rng.choice(["monster"] * 4 + ["lock", "trap"]), "name": "Ꮇ" * rng.randint(3, 40),
+             "emoji": "🎎", "art": CONTENT.monsters[rng.choice(refs)].art if rng.random() < .9 else "",
+             "size": 100, "left": rng.randint(0, 100), "boss": rng.random() < .2, "state": rng.choice(states),
+             "next": "goes for " + "Ꮇ" * rng.randint(0, 40)} for i in range(rng.randint(0, 8))]
+    people = []
+    for uid in range(1, rng.randint(1, 60)):
+        dealt = {str(f["pid"]): rng.randint(1, 30) for f in foes if rng.random() < .3}
+        people.append({"id": uid, "name": "Ꮇ" * rng.randint(1, 32), "hp": rng.randint(0, 50), "max_hp": 50,
+                       "was": rng.randint(0, 50), "move": rng.choice(["attack", "guard", "heal", "idle", "special"]),
+                       "dealt": dealt, "fell": rng.random() < .1, "stamina": 1})
+    return {"title": "Floor 3-4 · " + "Long Room " * rng.randint(1, 10) + "· Round 99", "room": "x",
+            "art": rng.choice([r.art for r in CONTENT.rooms.values()] + [""]), "lives": [3, 6],
+            "foes": foes, "people": people}
+
+
+def test_round_pictures_draw_for_any_crowd_and_the_post_stays_short():
+    async def run():
+        d, _ = crowded_room(1)
+        for seed in range(40):
+            rng = random.Random(seed)
+            sc = random_scene(rng)
+            png = render.scene.draw_scene(sc)
+            assert png[:4] == b"RIFF" and len(png) < 1_500_000, (seed, len(png))
+            log = {"title": sc["title"], "lines": ["💡 " + "w" * 300] * rng.randint(0, 30), "floor": 1,
+                   "run": 4, "round_no": 99, "scene": sc}
+            view = render.round_log_view(d, log, pictured=True)
+            check(view, f"pictured round {seed}")
+            assert "dgn:log:4:99" in [getattr(c, "custom_id", None) for c in view.walk_children()]
+    asyncio.run(run())
+
+
+def test_a_real_round_carries_its_scene():
+    d = ex.Dungeon(CONTENT, ex.MemoryStore(), random.Random(5))
+    d.start_expedition(NOW)
+    d.exp.nodes[d.exp.choices[0]]["kind"] = "fight"
+    d._enter(d.exp.choices[0])
+    for uid in (1, 2):
+        d.store.save_player(ch.new_player(CONTENT, uid, f"p{uid}", "workshop-hammer", NOW))
+    for p in d.exp.room.problems:
+        p.size = 10_000
+    m = d.open_problems("monster")[0]
+    for uid in (1, 2):
+        assert d.set_order(uid, f"p{uid}", f"attack:{m.pid}", d.exp.next_round_at - 60).ok
+    d.hit_chance = lambda *a, **k: 100
+    assert d.tick(d.exp.next_round_at)
+    log = [lg for lg in d.take_logs() if lg.get("scene")][-1]
+    sc = log["scene"]
+    assert {p["id"] for p in sc["people"]} == {1, 2}
+    assert all(p["dealt"].get(str(m.pid)) for p in sc["people"]), sc["people"]
+    assert any(f["pid"] == m.pid for f in sc["foes"])
+    assert render.scene.draw_scene(sc)[:4] == b"RIFF"
+    assert "hit hardest" in render.round_summary(log)
+
+
 if __name__ == "__main__":
     test_every_message_stays_within_discord_limits()
     test_the_board_shows_intents_stamina_and_lives_and_the_panel_a_special()
+    test_round_pictures_draw_for_any_crowd_and_the_post_stays_short()
+    test_a_real_round_carries_its_scene()
     print("ALL PASSED")

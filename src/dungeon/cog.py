@@ -2,6 +2,8 @@
 panels, character sheets and the loop that runs rounds on the hour. The game rules
 live in engine/."""
 import asyncio
+import io
+import json
 import logging
 import time
 
@@ -80,11 +82,21 @@ class DungeonCog(commands.Cog):
             channel = self.channel()
             for log in logs:  # each round's story, then the board moves below it
                 if channel is not None:
-                    await channel.send(view=render.round_log_view(self.dungeon, log), allowed_mentions=NO_PINGS)
+                    await self.post_round(channel, log)
             await self.sync_message(repost=bool(logs))
             await self.post_run_record()
         except Exception:
             logger.exception("Dungeon loop failed")
+
+    async def post_round(self, channel, log):
+        """A round: its picture and a line or two (or, without a picture, its words)."""
+        try:
+            files = await asyncio.to_thread(render.round_files, log)
+        except Exception:
+            logger.exception("Couldn't draw the round's scene; posting words instead")
+            files = []
+        await channel.send(view=render.round_log_view(self.dungeon, log, pictured=bool(files)),
+                           files=files, allowed_mentions=NO_PINGS)
 
     @loop.before_loop
     async def _before_loop(self):
@@ -261,6 +273,16 @@ class DungeonCog(commands.Cog):
         if cid == "dgn:me":
             await self.open_panel(interaction)
             return
+        if cid.startswith("dgn:log:"):  # a round's full play-by-play, just for you
+            _, _, run, round_no = cid.split(":")
+            entry = self.db.round_entry(int(run), int(round_no))
+            if entry is None:
+                await interaction.response.send_message("That round's play-by-play isn't kept anymore.",
+                                                        ephemeral=True)
+            else:
+                await interaction.response.send_message(
+                    view=render.round_details_view(d, json.loads(entry)), ephemeral=True)
+            return
         if cid == "dgn:map":
             async with self.lock:
                 if d.exp is None or not d.exp.nodes:
@@ -315,6 +337,20 @@ class DungeonCog(commands.Cog):
     @app_commands.command(name="dungeon", description="Your Workshop Below character: stats, gear and bag")
     async def dungeon_command(self, interaction: discord.Interaction):
         await self.open_panel(interaction)
+
+    @app_commands.command(name="dungeon_history", description="Admins: download the dungeon's round history")
+    @app_commands.describe(days="How many days back (default 7)")
+    @app_commands.default_permissions(administrator=True)
+    async def dungeon_history(self, interaction: discord.Interaction, days: app_commands.Range[int, 1, 60] = 7):
+        """Every round played, one JSON line each, for looking back at how games go."""
+        rows = self.db.history(since=int(time.time()) - days * 86400)
+        if not rows:
+            await interaction.response.send_message("No rounds recorded yet.", ephemeral=True)
+            return
+        data = io.BytesIO("\n".join(r[2] for r in rows).encode())
+        await interaction.response.send_message(
+            f"📜 {len(rows)} rounds from the last {days} day{'s' if days != 1 else ''}.",
+            file=discord.File(data, filename=f"dungeon-history-{days}d.jsonl"), ephemeral=True)
 
 
 def _texts(components):
