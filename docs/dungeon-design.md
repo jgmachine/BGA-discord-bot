@@ -461,3 +461,12 @@ bandage and hand each other eggnog. Warmth and the retreat line were dropped.
    trophy case, or something else?
 2. Is the danger right once real people play? `MONSTER_DAMAGE_SCALE` and
    `CROWD_EXPONENT` in `engine/expedition.py` are the knobs.
+
+## Harder fights (Dec 17, 2026)
+
+A day of history showed nobody falling and ~45% of turns idle. Changes:
+monster blows ×0.8 (was ×0.6); a wound-up 💥 blow can't be dodged and lands ×3 (was
+×2, dodgeable): stun it or guard the target; someone with no move swings at a random
+monster at half strength (no XP or ⚡); a room grows for late joiners only by what's
+left of it. Simulated over 10 days: falls about double, runs fail more often with few
+people around, and more rooms get cleared thanks to the idle swings.

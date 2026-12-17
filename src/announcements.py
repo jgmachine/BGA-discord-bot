@@ -108,6 +108,20 @@ ANNOUNCEMENTS = [
             "the one you like. It's December, so the first hat anyone finds is a 🎅 **Santa hat**.",
         ],
     },
+    {
+        "id": "2026-12-17-dungeon-harder",
+        "date": "2026-12-17",
+        "channel": "dungeon",
+        "title": "The dungeon bites back",
+        "lines": [
+            "🩸 **Monsters hit harder.** Expect to fall now and then: watch your HP, bandage, and guard.",
+            "💥 **Huge blows can't be dodged** and land three times as hard. When a monster winds up, "
+            "**stun it** or **guard** whoever it's aiming at.",
+            "💤 **Forgot to pick a move?** You still swing, half as hard (no XP for it). Pick a move to do better.",
+            "📈 When someone joins mid-fight, monsters only grow by **what's left** of them, not what you "
+            "already knocked off.",
+        ],
+    },
 ]
 
 

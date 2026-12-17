@@ -50,7 +50,7 @@ IDLE_RESET_SECONDS = 48 * 3600  # an expedition nobody's in for this long is aba
 NEXT_EXPEDITION_SECONDS = 3 * 60
 MONSTER_HP_SCALE = 0.35         # monsters' HP, for a party of one, before the party and floor scale it
 OBSTACLE_SCALE = 0.4            # locks, traps and hazards, likewise
-MONSTER_DAMAGE_SCALE = 0.6      # monsters' blows
+MONSTER_DAMAGE_SCALE = 0.8      # monsters' blows (0.6 until Dec 17, 2026: nobody ever fell)
 MONSTER_ARMOR = 0.5             # each point of a monster's armor takes this off every hit
 FLOOR_GROWTH = 0.25             # monsters' HP grows this much per floor down
 PARTY_EXPONENT = 0.8            # a room grows with (the party it's built for) ** this: more people always helps
@@ -82,7 +82,8 @@ HEARTH_HEAL, HEARTH_RELIGHT = 0.6, 1  # a 🔥 hearth heals this share of max HP
 # --- monster intents and specials --------------------------------------------
 SWEEP_DAMAGE = 0.6              # a 🌊 sweep hits everyone, each for up to this share of a normal blow…
 SWEEP_TOTAL = 1.5               # …and all together for about this many blows' worth (big parties share it)
-CHARGE_DAMAGE = 2.0             # a 💥 wound-up blow lands this many times as hard
+CHARGE_DAMAGE = 3.0             # a 💥 wound-up blow lands this many times as hard, and can't be dodged
+IDLE_SWING = 0.5                # someone who didn't pick a move still swings, this hard, at a monster
 SHIELD_TAKEN = 0.5              # a monster curled up 🛡️ takes this share of every hit (Impale ignores it)
 MAX_MONSTERS = 4                # 📯 calls for backup stop once a room holds this many monsters
 MAX_CALLS = 1                   # …and each monster calls at most this many times
@@ -778,14 +779,15 @@ class Dungeon:
                     sized_for=party, node=node, kind=kind)
 
     def _resize_room(self):
-        """More people joined than the room was built for: what's left of it grows to match."""
+        """More people joined than the room was built for: what's left of it grows to match
+        (only what's left: the damage already done stays done)."""
         room = self.exp.room
         party = self._party_size(room.floor)
         if party > room.sized_for:
             grow = (party / room.sized_for) ** PARTY_EXPONENT
             for p in room.problems:
                 if not p.resolved:
-                    p.size = max(1, round(p.size * grow))
+                    p.size = max(1, p.done + round((p.size - p.done) * grow))
             room.sized_for = party
 
     # --- moves -----------------------------------------------------------------
@@ -1131,7 +1133,21 @@ class Dungeon:
                 progress = {f.pid: f.done for f in room.problems}
                 verb, target = self._resolve_order(player)
                 if verb is None:
-                    self._log(f"💤 **{player.name}** stands around, waiting for orders.")
+                    monsters = self.open_problems("monster")
+                    if not monsters:
+                        self._log(f"💤 **{player.name}** stands around, waiting for orders.")
+                        continue
+                    # no move picked: a half-hearted swing at something (no XP or ⚡ for it)
+                    target = self.rng.choice(monsters)
+                    attackers.setdefault(target.pid, []).append(player)
+                    self._log(f"💤 **{player.name}** didn't pick a move and swings half-heartedly:")
+                    self._attack(player, target, boost=IDLE_SWING)
+                    gained = target.done - progress.get(target.pid, 0)
+                    if gained > 0:
+                        key = (player.user_id, target.pid)
+                        self._dealt[key] = self._dealt.get(key, 0) + gained
+                    if not self.open_problems_required():
+                        break
                     continue
                 key = str(player.user_id)
                 room.participants[key] = room.participants.get(key, 0) + 1
@@ -1247,7 +1263,8 @@ class Dungeon:
             order = (p["order"] or "").partition(":")[0]
             dealt = {str(pid): amount for (who, pid), amount in self._dealt.items() if who == uid}
             hp = now_p.hp if now_p else p["hp"]
-            people.append({"id": uid, "name": p["name"], "hp": max(0, hp), "max_hp": p["max_hp"],
+            cap = self.stats(now_p)["max_hp"] if now_p else p["max_hp"]  # a level-up mid-round raises it
+            people.append({"id": uid, "name": p["name"], "hp": max(0, min(hp, cap)), "max_hp": cap,
                            "was": hp_before.get(uid, hp), "move": order or "idle",
                            "dealt": dealt, "fell": uid not in exp.members,
                            "stamina": now_p.stamina if now_p else 0,
@@ -1718,7 +1735,7 @@ class Dungeon:
                 victim = self._intent_target(m, standing)
                 m.intent["target"] = victim.user_id
                 self._log(f"⏳ {m.emoji} {m.name} winds up… **next round it lands a huge blow on {victim.name}!** "
-                          f"*(A stun breaks it.)*")
+                          f"*(It can't be dodged: stun it, or guard them.)*")
             elif kind == "charged":
                 self._strike(m, self._intent_target(m, standing), guard, scale=CHARGE_DAMAGE, big=True)
             elif kind == "sweep":
@@ -1812,7 +1829,7 @@ class Dungeon:
         mdef = self.content.monsters[monster.ref]
         s = self.stats(player)
         dodge = 0 if player.effects.get("tangle") else s["dodge"]
-        if self.rng.random() * 100 >= MONSTER_ACCURACY - dodge:
+        if not big and self.rng.random() * 100 >= MONSTER_ACCURACY - dodge:  # a huge blow can't be dodged
             how = "who dodges!" if dodge and self.rng.random() < 0.6 else "and misses."
             self._log(f"{monster.emoji} {monster.name} {mdef.verb} at **{player.name}**, {how}")
             return
