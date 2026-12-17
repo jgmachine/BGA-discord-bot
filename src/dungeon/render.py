@@ -535,6 +535,7 @@ def character_embed(d, player, now, note=None):
     desc.append("📍 " + ("In the dungeon" if inside else
                         f"In the infirmary (back <t:{int(until)}:R>)" if until else "In town (safe)"))
     embed = discord.Embed(title=title, description="\n".join(desc), color=0x2E7D32)
+    embed.set_thumbnail(url="attachment://me.png")  # their emoji character, sent with the panel
 
     def stat(name):
         base = getattr(player, name)
@@ -708,6 +709,24 @@ def run_record(d):
     box.add_item(discord.ui.TextDisplay("\n".join(facts)))
     view.add_item(box)
     return view
+
+
+def look_embed(player, note=None):
+    """🎨 The character creator: a big preview, and how it reacts in a fight."""
+    found = len(player.hats)
+    lines = ([f"> {note}", ""] if note else []) + [
+        "Pick a face, skin tone and hair: each pick is saved right away." if "face" in player.look else
+        "This is the look you were given for now. Pick a face, skin tone and hair to make it yours: "
+        "each pick is saved right away.",
+        "",
+        f"🎩 **Hats** are found on runs, not picked: you've found **{found}** of {len(ch.HATS)}."
+        + (" Press the hat button to change." if found else " Clear rooms to find some (bosses always drop one)."),
+        "",
+        "Your face changes in the fight picture when something happens: 🤩 MVP, 😣 a big hit, "
+        "😰 nearly down, 😴 idle, 😵 fell."]
+    embed = discord.Embed(title=f"🎨 {player.name}'s character", description="\n".join(lines), color=0xDEAC3A)
+    embed.set_image(url="attachment://look.png")
+    return embed
 
 
 def starter_embed(content):

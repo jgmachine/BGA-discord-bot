@@ -7,6 +7,7 @@ from functools import cache, lru_cache
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
+from . import avatar
 from .engine.content import ART_DIR
 
 W = 1280
@@ -147,8 +148,9 @@ def _color(uid):
     return PALETTE[uid % len(PALETTE)]
 
 
-def _head(person, label, label_color, mvp=False, size=HEAD):
-    """A person: portrait disc (their initial, for now) ringed by their HP, and a label."""
+def _head(person, label, label_color, mvp=False, size=HEAD, best=0):
+    """A person: their emoji character (or, without one, a disc with their initial) ringed
+    by their HP, and a label."""
     pad = s(12)
     w = HEAD_W
     t = Image.new("RGBA", (w, HEAD_H), (0, 0, 0, 0))
@@ -161,12 +163,22 @@ def _head(person, label, label_color, mvp=False, size=HEAD):
     if frac > 0:
         d.arc(ring, -90, -90 + 360 * frac, fill=GREEN if frac > 0.35 else RED, width=g)
     fell = person.get("fell")
-    d.ellipse((cx - size // 2, cy - size // 2, cx + size // 2, cy + size // 2),
-              fill=(80, 80, 80) if fell else _color(person["id"]), outline=INK, width=s(2))
-    initial = next((c for c in person["name"] if c.isalnum()), "?").upper()
-    _text(d, (cx, cy), initial, int(size * 0.55 / K))
-    if fell:
-        _text(d, (cx, cy), "X", int(size * 0.85 / K), RED)
+    if "look" in person:  # their character, its face showing how the round went
+        d.ellipse((cx - size // 2, cy - size // 2, cx + size // 2, cy + size // 2), fill=(58, 48, 42))
+        big = round(size * 1.3)  # the canvas has room for hair and a hat around the face
+        look = avatar.look_for(person["look"], person["id"])
+        pic = avatar.draw(look, big, avatar.mood_for(person, best))
+        if fell:
+            pic = ImageEnhance.Color(pic).enhance(0.35)
+        top = cy - round(big * 0.58)  # the face sits a little below the canvas's middle
+        t.alpha_composite(pic, (cx - big // 2, max(0, top)), (0, max(0, -top)))
+    else:
+        d.ellipse((cx - size // 2, cy - size // 2, cx + size // 2, cy + size // 2),
+                  fill=(80, 80, 80) if fell else _color(person["id"]), outline=INK, width=s(2))
+        initial = next((c for c in person["name"] if c.isalnum()), "?").upper()
+        _text(d, (cx, cy), initial, int(size * 0.55 / K))
+        if fell:
+            _text(d, (cx, cy), "X", int(size * 0.85 / K), RED)
     if mvp:
         _text(d, (cx, s(7)), "MVP", 15, HOT, stroke=2)
     _text(d, (cx, pad + size + s(18)), label, _shrink(label, 20, w - s(6), 13), label_color)
@@ -255,8 +267,8 @@ def draw_scene(scene):
 
         for k, p in enumerate(shown):
             amount = total[p["id"]]
-            img.alpha_composite(_head(p, f"-{amount}", HOT if amount == best else SOFT_RED, mvp=amount == best),
-                                spot(k))
+            img.alpha_composite(_head(p, f"-{amount}", HOT if amount == best else SOFT_RED, mvp=amount == best,
+                                      best=best), spot(k))
         if len(shown) < len(group):
             x, y = spot(len(shown))
             d = ImageDraw.Draw(img)

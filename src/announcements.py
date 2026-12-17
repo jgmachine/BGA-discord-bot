@@ -94,6 +94,20 @@ ANNOUNCEMENTS = [
             "over in each room. Eight new rooms to fight through, too.",
         ],
     },
+    {
+        "id": "2026-12-16-dungeon-characters",
+        "date": "2026-12-16",
+        "channel": "dungeon",
+        "title": "Make your own emoji character",
+        "lines": [
+            "🎨 **You have a face now.** Everyone shows up in the round picture as an emoji character. "
+            "Make yours in **🎒 Character → 🎨 Look**: pick a face, skin tone, hair and hair colour.",
+            "😣 **Your face reacts to the fight:** 🤩 when you're the MVP, 😣 when you take a big hit, "
+            "😰 when you're nearly down, 😴 when you sit a round out, 😵 when you fall.",
+            "🎩 **Hats are found, not picked.** Clear rooms to find them (every boss drops one), then wear "
+            "the one you like. It's December, so the first hat anyone finds is a 🎅 **Santa hat**.",
+        ],
+    },
 ]
 
 
