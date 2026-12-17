@@ -69,6 +69,11 @@ def sturdy(d):
         p.size = 10_000
 
 
+def harmless(d):
+    """The room never hits back (for tests about something else than surviving)."""
+    d._room_answers = lambda *a, **k: None
+
+
 def sure_hits(d):
     """Every swing lands (to test what happens after the roll)."""
     d.hit_chance = lambda *a, **k: 100
@@ -164,18 +169,21 @@ def test_clicking_more_does_nothing_until_the_round():
     assert sum(p.done for p in d.exp.room.problems) > 0
 
 
-def test_a_move_counts_for_one_round_then_you_stand_around():
+def test_a_move_counts_for_one_round_then_you_swing_half_heartedly():
     d, store = make(2)
     add_player(d, 1)
     sturdy(d)
+    harmless(d)
+    sure_hits(d)
     move(d, 1)
     next_round(d)
     assert d.order_of(1) is None, "moves are cleared after the round"
-    done = monster(d).done
-    set_hp(store, 1, 999)
+    done = sum(m.done for m in d.open_problems("monster"))
+    xp = store.get_player(1).xp
     next_round(d)
-    assert monster(d).done == done
-    assert any("stands around" in line for line in lines_of(d))
+    assert sum(m.done for m in d.open_problems("monster")) > done, "no move: you still swing"
+    assert any("swings half-heartedly" in line for line in lines_of(d))
+    assert store.get_player(1).xp == xp, "but there's no XP for it"
     assert 1 in d.exp.members, "still in: you're in until the floor is done"
 
 
@@ -463,6 +471,7 @@ def test_acting_earns_xp_and_level_ups_are_announced():
     d, store = make(20)
     add_player(d, 1)
     sturdy(d)
+    harmless(d)
     for _ in range(12):
         set_hp(store, 1, 99)
         move(d, 1)
@@ -1102,6 +1111,21 @@ def test_every_monster_plans_its_next_move():
     assert all(m.intent["target"] == 1 for m in singles), "it names who it's after"
 
 
+def test_a_huge_blow_cant_be_dodged_and_lands_three_times_as_hard():
+    d, store = make(31)
+    add_player(d, 1)
+    sturdy(d)
+    m = monster(d)
+    d.stats = (lambda real: lambda p: {**real(p), "dodge": 95})(d.stats)
+    d.rng.random = lambda: 0.99  # a roll that misses anyone this nimble
+    p = store.get_player(1)
+    p.hp = 20
+    d._strike(m, p, None)
+    assert p.hp == 20, "an ordinary blow can be dodged"
+    d._strike(m, p, None, scale=ex.CHARGE_DAMAGE, big=True)
+    assert p.hp < 20, "a huge blow can't"
+
+
 def test_a_wind_up_lands_a_huge_blow_the_round_after():
     d, store, m = intent_room(61, players=((1, "workshop-hammer"), (2, "workshop-hammer")))
     m.intent = {"kind": "windup", "target": 2}
@@ -1295,6 +1319,7 @@ def test_rounds_count_per_room_and_rooms_are_named_floor_dash_step():
     d, store = make(3)
     add_player(d, 1)
     sturdy(d)
+    harmless(d)
     for _ in range(2):
         move(d, 1)
         next_round(d)
@@ -1324,7 +1349,7 @@ def test_every_round_is_kept_in_the_history():
     move(d, 1)
     move(d, 2, "guard")
     next_round(d)
-    next_round(d)  # nobody picked: they stand around
+    next_round(d)  # nobody picked: they swing half-heartedly
     h = store.history
     assert len(h) == 2 and [e["room_round"] for e in h] == [1, 2], h
     first = h[0]
@@ -1333,7 +1358,7 @@ def test_every_round_is_kept_in_the_history():
     assert orders[1].startswith("attack:") and orders[2] == "guard", orders
     assert all(p["order"] is None for p in h[1]["before"]["party"])
     assert first["before"]["foes"] and "lines" in first and json.dumps(first)
-    assert any("stands around" in line for line in h[1]["lines"])
+    assert any("half-heartedly" in line for line in h[1]["lines"])
     # a store without a history is fine, and a broken one never stops the game
     del store.history
     store.record_round = lambda e: 1 / 0

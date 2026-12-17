@@ -63,7 +63,7 @@ def intent_text(d, p):
     return {
         "single": f"> 🎯 **Next:** goes for {name}",
         "sweep": "> 🌊 **Next:** hits **everyone** *(a guard only covers themselves)*",
-        "windup": f"> ⏳ **Next:** winds up a huge blow on {name} for the round after *(a stun breaks it)*",
+        "windup": f"> ⏳ **Next:** winds up a huge blow on {name} for the round after *(it can't be dodged: stun it, or guard them)*",
         "charged": f"> 💥 **Next: a huge blow on {name}!** *Stun it, guard them, or finish it first*",
         "shield": "> 🛡️ **Next:** curls up: no attack, and hits on it do half *(Impale goes through)*",
         "summon": "> 📯 **Next:** calls for backup",
