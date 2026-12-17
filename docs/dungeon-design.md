@@ -431,10 +431,7 @@ Later phases add `dungeon_graves` (floor, player, message, lootable items).
 
 Until Dec 17, 2026 the style was dark-fairytale gouache; everything was repainted
 then, and the map became a felt board. Rooms are painted empty ("no elves, people
-or puppets in view") so the monsters stand out. Six monsters' state pictures
-(Krampus, toy train, marionette elf, ginger snapper, porcelain doll, and the rocking
-horse's stunned and defeated) weren't repainted yet when the API key's spend
-limit was hit: until they are, those show the portrait in every state.
+or puppets in view") so the monsters stand out. All 84 monster state pictures were repainted the same day.
 
 **Art naming:** `zones/<id>`, `rooms/<id>`, `monsters/<id>`, `bosses/<id>`,
 `items/<id>`, `events/<id>`. The style test produced `zones/toy-workshop`,
