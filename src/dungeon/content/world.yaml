@@ -67,15 +67,118 @@ zones:
         art: rooms/nutcrackers-gate
         flavor: A great oak door carved with marching soldiers. Something enormous stands at attention before it.
 
+  peppermint-woods:
+    name: The Peppermint Woods
+    art: zones/peppermint-woods
+    rooms:
+      striped-grove:
+        name: The Striped Grove
+        art: rooms/striped-grove
+        flavor: Candy-cane trees in neat rows, and claw marks scraped right through the stripes.
+      taffy-pull-clearing:
+        name: The Taffy-Pull Clearing
+        art: rooms/taffy-pull-clearing
+        flavor: Ropes of taffy stretch between the trees. Some of them are still being pulled.
+      lollipop-glade:
+        name: The Lollipop Glade
+        art: rooms/lollipop-glade
+        flavor: Giant lollipops sway on striped stalks. One of them has been bitten in half.
+      sugarplum-hollow:
+        name: Sugarplum Hollow
+        art: rooms/sugarplum-hollow
+        flavor: Sugared plums hang like lanterns. Something tiny is giggling in the roots.
+    boss_rooms:
+      colossus-clearing:
+        name: The Crooked Canopy
+        art: rooms/colossus-clearing
+        flavor: The candy-cane trees bend overhead like a cathedral. The footprints here are enormous.
+  gumdrop-shallows:
+    name: The Gumdrop Shallows
+    art: zones/gumdrop-shallows
+    rooms:
+      gumdrop-shore:
+        name: The Gumdrop Shore
+        art: rooms/gumdrop-shore
+        flavor: Gumdrops roll in like waves. The footprints in the sugar-sand stop suddenly.
+      licorice-pier:
+        name: The Licorice Pier
+        art: rooms/licorice-pier
+        flavor: Twisted licorice planks creak over the gumdrop sea. One plank is missing a bite.
+      jellybean-reef:
+        name: The Jellybean Reef
+        art: rooms/jellybean-reef
+        flavor: Jellybean coral in every color. The reef is scuttling.
+      rock-candy-grotto:
+        name: The Rock-Candy Grotto
+        art: rooms/rock-candy-grotto
+        flavor: Crystals glow pink and blue. Syrup drips from the ceiling, very slowly, toward you.
+    boss_rooms:
+      marshmallow-deep:
+        name: The Marshmallow Deep
+        art: rooms/marshmallow-deep
+        flavor: A candy ship lies wrecked on its side. Tentacle marks run across its deck.
+  frozen-caverns:
+    name: The Frozen Caverns
+    art: zones/frozen-caverns
+    rooms:
+      icicle-hall:
+        name: The Icicle Hall
+        art: rooms/icicle-hall
+        flavor: A thousand icicles hang like chandeliers. The floor cracks with every step.
+      frozen-waterfall:
+        name: The Frozen Waterfall
+        art: rooms/frozen-waterfall
+        flavor: A waterfall frozen mid-fall. The ledge path is narrow, and something is watching from the ice.
+      antler-hollow:
+        name: The Antler Hollow
+        art: rooms/antler-hollow
+        flavor: Shed antlers and tangled string lights everywhere. The hoof prints are fresh.
+      sleigh-graveyard:
+        name: The Sleigh Graveyard
+        art: rooms/sleigh-graveyard
+        flavor: Broken sleighs half-buried in the snow. Their bells still ring now and then.
+    boss_rooms:
+      frozen-fairground:
+        name: The Frozen Fairground
+        art: rooms/frozen-fairground
+        flavor: An abandoned fairground under the ice. Something in the middle used to spin, and it's starting again.
+  coal-pit:
+    name: The Coal Pit
+    art: zones/coal-pit
+    rooms:
+      coal-seam:
+        name: The Coal Seam
+        art: rooms/coal-seam
+        flavor: Mine carts of glowing coal on twisted rails. The cart at the end is moving on its own.
+      naughty-archive:
+        name: The Naughty Archive
+        art: rooms/naughty-archive
+        flavor: Shelves of scrolls, every name crossed out in red. One of the names is yours.
+      switch-grove:
+        name: The Switch Grove
+        art: rooms/switch-grove
+        flavor: Birch trees trimmed into bundles of switches. They twitch when you walk past.
+      ash-furnace:
+        name: The Ash Furnace
+        art: rooms/ash-furnace
+        flavor: The furnace grate is grinning. A row of empty stockings hangs to dry.
+    boss_rooms:
+      krampus-den:
+        name: Krampus's Den
+        art: rooms/krampus-den
+        flavor: A throne of birch switches and chains on a heap of glowing coal. The sacks on the hooks are empty, for now.
 # rooms: how many steps deep the floor's map is (each step offers 1-3 rooms; each
-# run draws a new map). The last floor ends in a boss, picked from bosses.
+# run draws a new map). Each floor is a region of the journey south and ends in its boss;
+# beating the last floor's boss wins the run.
 # party: the fewest adventurers a floor is built for. Fewer than that and the
 # monsters are still sized for the full party. Kept secret from players: the board
 # only hints that more hands would help.
 floors:
-  1: {zone: toy-workshop, rooms: 3, level: 1, party: 2}
-  2: {zone: toy-workshop, rooms: 4, level: 3, party: 3}
-  3: {zone: toy-workshop, rooms: 4, level: 5, party: 4, bosses: [nutcracker-sentry, krampus], boss_room: nutcrackers-gate}
+  1: {zone: toy-workshop, rooms: 3, level: 1, party: 2, bosses: [nutcracker-sentry], boss_room: nutcrackers-gate}
+  2: {zone: peppermint-woods, rooms: 3, level: 3, party: 3, bosses: [candy-cane-colossus], boss_room: colossus-clearing}
+  3: {zone: gumdrop-shallows, rooms: 3, level: 5, party: 3, bosses: [marshmallow-kraken], boss_room: marshmallow-deep}
+  4: {zone: frozen-caverns, rooms: 3, level: 7, party: 4, bosses: [icebound-carousel], boss_room: frozen-fairground}
+  5: {zone: coal-pit, rooms: 3, level: 9, party: 4, bosses: [krampus], boss_room: krampus-den}
 
 town:
   name: The North Pole Infirmary

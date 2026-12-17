@@ -1,4 +1,4 @@
-"""Draws the run's map for the current floor: the felt map board (art/maps), each room as
+"""Draws the run's map for the current floor (and, below, the whole journey): the felt map board (art/maps), each room as
 one of the painted medallions (art/icons), the paths between them in ink, the way the party
 came in red, what's been cleared stamped, the doors open for a vote ringed in gold, and the
 candle along the top. The layout is procedural; every run's map is different."""
@@ -29,11 +29,15 @@ def _font(size):
         return ImageFont.load_default()
 
 
-@lru_cache(maxsize=1)
-def _background():
-    path = ART_DIR / "maps" / "workshop.webp"
-    if path.exists():
-        return Image.open(path).convert("RGB").resize((W, H), Image.LANCZOS)
+BOARDS = {"toy-workshop": "workshop"}   # a region's felt board, if it isn't named for the region
+
+
+@lru_cache(maxsize=8)
+def _background(zone="toy-workshop"):
+    for name in (BOARDS.get(zone, zone), "workshop"):
+        path = ART_DIR / "maps" / f"{name}.webp"
+        if path.exists():
+            return Image.open(path).convert("RGB").resize((W, H), Image.LANCZOS)
     return Image.new("RGB", (W, H), PAPER)
 
 
@@ -71,7 +75,7 @@ def _positions(d, floor):
         h = sum(ord(c) * (i + 3) for i, c in enumerate(nid)) + d.exp.number * 7
         pos[nid] = (x + (h % 23) - 11, y + (h // 23 % 19) - 9)
     pos["start"] = (start - 25, (top + bottom) / 2)
-    pos["down"] = (right + 40, (top + bottom) / 2)
+    pos["down"] = (right + 85, (top + bottom) / 2)
     return pos
 
 
@@ -146,7 +150,7 @@ def draw_map(d, floor=None):
     """The current floor of the run, as JPEG bytes."""
     exp = d.exp
     floor = floor or exp.room.floor
-    img = _background().copy().convert("RGBA")
+    img = _background(d.content.floors[floor].zone).copy().convert("RGBA")
     over = Image.new("RGBA", img.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(over)
     pos = _positions(d, floor)
@@ -240,18 +244,140 @@ def draw_map(d, floor=None):
     plaque = Image.new("RGBA", img.size, (0, 0, 0, 0))
     flames = max(exp.candle_max, 1)
     fw = 20 if flames <= 18 else 14
-    width = max(430, 60 + flames * fw)
+    title = f"{d.zone_name(floor)}  ·  Floor {floor} of {d.content.last_floor}"
+    width = max(430, 60 + flames * fw, 60 + 14 * len(title))
     cx = (AREA[0] + AREA[2]) / 2 + 10
     box = (cx - width / 2, 150, cx + width / 2, 236)
     _plaque(None, box, plaque)
     img = Image.alpha_composite(img, plaque)
     draw = ImageDraw.Draw(img)
-    floors = d.content.last_floor
-    _text(draw, (cx, box[1] + 24), f"Run #{exp.number}  ·  Floor {floor} of {floors}", 28)
+    _text(draw, (cx, box[1] + 22), title, 27)
     fx = cx - (flames - 1) * fw / 2
     for i in range(flames):
         _flame(draw, fx + i * fw, box[1] + 62, i < exp.candle, 0.95 if fw == 20 else 0.75)
 
+    out = io.BytesIO()
+    img.convert("RGB").save(out, "JPEG", quality=86, optimize=True)
+    return out.getvalue()
+
+
+# --- the journey: the whole way from the workshop to the Coal Pit, as a storybook map ---------------
+JOURNEY_AT = [(255, 300), (470, 520), (640, 290), (830, 520), (985, 320)]   # where each region sits
+VIGNETTE = 190
+
+
+@lru_cache(maxsize=1)
+def _book():
+    path = ART_DIR / "maps" / "journey.webp"
+    if path.exists():
+        return Image.open(path).convert("RGB").resize((W, H), Image.LANCZOS)
+    return Image.new("RGB", (W, H), PAPER)
+
+
+@cache
+def _vignette(zone, size, faded=False):
+    """A region's round painting, cut out of its black square, as RGBA."""
+    path = ART_DIR / "regions" / f"{zone}.webp"
+    if path.exists():
+        art = Image.open(path).convert("RGB")
+        w, h = art.size
+        art = art.crop((w * 0.07, h * 0.07, w * 0.93, h * 0.93)).resize((size, size), Image.LANCZOS)
+    else:
+        art = Image.new("RGB", (size, size), (150, 120, 80))
+    if faded:
+        art = ImageEnhance.Color(art).enhance(0.1)
+        art = ImageEnhance.Brightness(art).enhance(0.55)
+        art = Image.blend(art, Image.new("RGB", art.size, PAPER), 0.45)
+    mask = Image.new("L", (size * 4, size * 4), 0)
+    ImageDraw.Draw(mask).ellipse((8, 8, size * 4 - 8, size * 4 - 8), fill=255)
+    art.putalpha(mask.resize((size, size), Image.LANCZOS))
+    return art
+
+
+def _curve(a, b, bend, steps=24):
+    """Points along a gentle arc from a to b (a hand-drawn road, not a ruler line)."""
+    (x1, y1), (x2, y2) = a, b
+    mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+    nx, ny = -(y2 - y1), x2 - x1
+    length = math.hypot(nx, ny) or 1
+    cx, cy = mx + nx / length * bend, my + ny / length * bend
+    return [((1 - t) ** 2 * x1 + 2 * (1 - t) * t * cx + t ** 2 * x2,
+             (1 - t) ** 2 * y1 + 2 * (1 - t) * t * cy + t ** 2 * y2) for t in (i / steps for i in range(steps + 1))]
+
+
+def draw_journey(d):
+    """The journey as a storybook map: every region along a winding road, the ones the world has
+    reached painted and the rest still blank, a tick on each region whose boss has fallen,
+    and the party's candle where this run is now. JPEG bytes."""
+    exp = d.exp
+    world = exp.world
+    floors = sorted(d.content.floors)
+    deepest = max(int(world.get("deepest", 1)), exp.room.floor)
+    beaten = set(world.get("bosses", []))
+    img = _book().copy().convert("RGBA")
+    over = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(over)
+    at = {n: JOURNEY_AT[i] for i, n in enumerate(floors[:len(JOURNEY_AT)])}
+    r = VIGNETTE / 2
+    for i, (a, b) in enumerate(zip(floors, floors[1:])):
+        pts = _curve(at[a], at[b], 60 if i % 2 else -60)
+        pts = [p for p in pts if math.dist(p, at[a]) > r + 6 and math.dist(p, at[b]) > r + 6]
+        walked = b <= exp.room.floor and exp.active
+        if walked:
+            draw.line(pts, fill=RED_INK + (235,), width=8, joint="curve")
+        else:
+            for p, q in zip(pts[::2], pts[1::2]):
+                draw.line((p, q), fill=INK + ((200,) if b <= deepest else (110,)), width=5)
+    img = Image.alpha_composite(img, over)
+
+    for n in floors:
+        if n not in at:
+            continue
+        x, y = at[n]
+        zone = d.content.floors[n].zone
+        known = n <= deepest
+        here = exp.active and n == exp.room.floor
+        if here:
+            glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            ImageDraw.Draw(glow).ellipse((x - r - 18, y - r - 18, x + r + 18, y + r + 18), fill=GOLD + (200,))
+            img = Image.alpha_composite(img, glow.filter(ImageFilter.GaussianBlur(10)))
+        shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        ImageDraw.Draw(shadow).ellipse((x - r + 5, y - r + 9, x + r + 5, y + r + 9), fill=(30, 18, 8, 120))
+        img = Image.alpha_composite(img, shadow.filter(ImageFilter.GaussianBlur(6)))
+        img.alpha_composite(_vignette(zone, VIGNETTE, not known), (int(x - r), int(y - r)))
+        draw = ImageDraw.Draw(img)
+        draw.ellipse((x - r, y - r, x + r, y + r), outline=INK, width=4)
+        if not known:
+            _text(draw, (x, y), "?", 96, fill=(250, 240, 220))
+        boss = d.floor_boss(n)
+        if boss and boss in beaten:
+            stamp = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            _check(ImageDraw.Draw(stamp), x + r * 0.62, y + r * 0.55, 1.5)
+            img = Image.alpha_composite(img, stamp)
+            draw = ImageDraw.Draw(img)
+        name = d.content.zones[zone]["name"] if known else "???"
+        label = f"{n} · {name}"
+        width = max(150, 14 * len(label))
+        box = (x - width / 2, y + r + 8, x + width / 2, y + r + 44)
+        plaque = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        _plaque(None, box, plaque)
+        img = Image.alpha_composite(img, plaque)
+        draw = ImageDraw.Draw(img)
+        _text(draw, ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), label, 22)
+        if here:
+            badge = _medallion("party", 66)
+            img.alpha_composite(badge, (int(x - r * 0.72 - 33), int(y - r * 0.72 - 33)))
+            draw = ImageDraw.Draw(img)
+
+    # the title, and the world's level
+    plaque = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    box = (W / 2 - 300, 52, W / 2 + 300, 128)
+    _plaque(None, box, plaque)
+    img = Image.alpha_composite(img, plaque)
+    draw = ImageDraw.Draw(img)
+    _text(draw, (W / 2, box[1] + 24), "The Journey South", 32)
+    wins = int(world.get("wins", 0))
+    _text(draw, (W / 2, box[1] + 56), f"World level {d.world_level()}  ·  {wins} run{'s' if wins != 1 else ''} won", 22)
     out = io.BytesIO()
     img.convert("RGB").save(out, "JPEG", quality=86, optimize=True)
     return out.getvalue()

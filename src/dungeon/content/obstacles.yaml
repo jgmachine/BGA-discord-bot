@@ -7,7 +7,7 @@ locked-toy-chest:
   kind: lock
   name: Locked Toy Chest
   emoji: "🧰"
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   weight: 10
   progress: 12
   xp: 8
@@ -18,7 +18,7 @@ jingle-tripwire:
   kind: trap
   name: Jingle-Bell Tripwire
   emoji: "🔔"
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   weight: 10
   progress: 10
   damage: [3, 6]
@@ -30,7 +30,7 @@ jack-in-the-box:
   kind: hazard
   name: Jack-in-the-Box
   emoji: "🎁"
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   weight: 10
   progress: 14
   timer: 4
@@ -46,7 +46,7 @@ strange-punch-bowl:
   kind: odd
   name: Strange Punch Bowl
   emoji: "🥣"
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   weight: 10
   progress: 1
   xp: 10
@@ -57,7 +57,7 @@ humming-music-box:
   kind: odd
   name: Humming Music Box
   emoji: "🎶"
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   weight: 10
   progress: 1
   xp: 10
@@ -68,7 +68,7 @@ unsent-letter:
   kind: odd
   name: Unsent Letter to Santa
   emoji: "✉️"
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   weight: 8
   progress: 1
   xp: 10

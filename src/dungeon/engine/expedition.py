@@ -52,7 +52,7 @@ MONSTER_HP_SCALE = 0.35         # monsters' HP, for a party of one, before the p
 OBSTACLE_SCALE = 0.4            # locks, traps and hazards, likewise
 MONSTER_DAMAGE_SCALE = 0.8      # monsters' blows (0.6 until Dec 17, 2026: nobody ever fell)
 MONSTER_ARMOR = 0.5             # each point of a monster's armor takes this off every hit
-FLOOR_GROWTH = 0.25             # monsters' HP grows this much per floor down
+FLOOR_GROWTH = 0.12             # monsters' HP grows this much per region along the journey (five of them)
 PARTY_EXPONENT = 0.8            # a room grows with (the party it's built for) ** this: more people always helps
 STRIKES_PER = 4                 # each monster strikes once a round per this many people in the fight
 MONSTER_ACCURACY = 80           # % a monster hits someone who can't dodge
@@ -70,6 +70,12 @@ HAT_RARE = 30                   # ... in an elite or treasure room (bosses alway
 DISARM_FAIL = 20                # % chance a disarm attempt sets the trap off on you
 CLEAR_HEAL = 0.3                # share of max HP everyone inside recovers when a room is cleared
 VICTORY_COINS = 25              # per floor reached, to everyone still inside
+# The world level: one more every time a run is won. Every monster is tougher for it, and
+# every room pays out more, so the journey keeps a fight in it as everyone gets stronger.
+WORLD_HP = 0.08                 # monsters' HP, per world level
+WORLD_DAMAGE = 0.04             # monsters' damage, per world level
+WORLD_LOOT = 0.10               # XP and coins, per world level
+REGION_BOSS_COINS = 15          # per floor, to everyone inside, when a region's boss falls
 VETERAN_GRACE = 2               # levels above a floor's level before rewards shrink
 VETERAN_PENALTY = 0.2           # rewards shrink this much per level beyond the grace
 VETERAN_FLOOR = 0.25            # never below this share of normal rewards
@@ -225,6 +231,7 @@ class Expedition:
     lives: bool = False      # candle counts lives (runs from before were a candle that burned down)
     twists: list = field(default_factory=list)       # run twist ids (twists.yaml)
     boss: str = ""           # this run's final boss
+    world: dict = field(default_factory=dict)        # carried run to run: level, wins, bosses beaten, deepest
     falls: dict = field(default_factory=dict)        # name -> falls this run
     found: list = field(default_factory=list)        # uniques found this run ("name: item")
 
@@ -372,8 +379,26 @@ class Dungeon:
         return max(0.0, round(sum(levels) / len(levels) - self.floor_level() - LEVEL_GRACE, 1))
 
     def level_push(self):
-        """Monsters' damage, for a party this far above the floor."""
-        return 1 + LEVEL_DAMAGE * self.level_over()
+        """Monsters' damage, for a party this far above the floor, and the world level."""
+        return (1 + LEVEL_DAMAGE * self.level_over()) * (1 + WORLD_DAMAGE * self.world_level())
+
+    def world_level(self):
+        """One more for every run ever won."""
+        return int(self.exp.world.get("level", 0)) if self.exp else 0
+
+    def world_loot(self):
+        return 1 + WORLD_LOOT * self.world_level()
+
+    def floor_boss(self, floor):
+        """The boss at the end of a floor: the region's own, or this run's final boss."""
+        f = self.content.floors[floor]
+        if floor == self.content.last_floor and self.exp.boss:
+            return self.exp.boss
+        return f.bosses[0] if f.bosses else ""
+
+    def zone_name(self, floor=None):
+        floor = floor or self.exp.room.floor
+        return self.content.zones[self.content.floors[floor].zone]["name"]
 
     def reward_factor(self, player):
         """Veterans on floors far below their level earn less XP and loot."""
@@ -479,8 +504,9 @@ class Dungeon:
         serial = (self.exp.serial + 1) if self.exp else number * 1000
         known = dict(self.exp.known) if self.exp else {}  # what's been learned stays learned
         recent = list(self.exp.recent_rooms) if self.exp else []
+        world = dict(self.exp.world) if self.exp else {}
         self.exp = Expedition(number=number, started_at=now, room=None, last_activity_at=now,
-                              next_round_at=next_round_time(now), known=known, recent_rooms=recent)
+                              next_round_at=next_round_time(now), known=known, recent_rooms=recent, world=world)
         exp = self.exp
         rng = self.rng
         ids = list(self.content.twists)
@@ -492,6 +518,8 @@ class Dungeon:
         exp.nodes = self._gen_map()
         exp.serial = max(serial, number * 1000)
         exp.between = [f"🕯️ Run #{number} begins with **{exp.candle}** lives. The workshop door creaks open…"]
+        if self.world_level():
+            exp.between.append(f"🌍 **World level {self.world_level()}:** the monsters are tougher, and the loot richer.")
         for tid in exp.twists:
             tw = self.content.twists[tid]
             exp.between.append(f"{tw['emoji']} **{tw['name']}:** {tw['text']}")
@@ -568,6 +596,7 @@ class Dungeon:
     def _start_floor(self, floor):
         """A floor's entrance: an empty landing, then the first fork."""
         zone = self.content.zones[self.content.floors[floor].zone]
+        self.exp.world["deepest"] = max(int(self.exp.world.get("deepest", 0)), floor)
         self.exp.room = Room(floor=floor, number=0, template=self.rng.choice(zone["rooms"]), problems=[],
                              cleared=True, kind="entrance", sized_for=self.party_needed(floor))
         self._offer(sorted(nid for nid, node in self.exp.nodes.items()
@@ -642,9 +671,14 @@ class Dungeon:
         reveal = " The ❔ turns out to be" if was_hidden else ""
         self._log(f"➡️{reveal} {emoji} **{label}: {rdef.name}.** *{rdef.flavor}*")
         if node["kind"] == "boss":
-            boss = self.content.monsters[exp.boss]
-            self._log(f"🥁 {boss.emoji} **{boss.name}** waits at the bottom of the workshop.")
-            self.notices.append(f"🥁 Run #{exp.number} has reached the bottom: {boss.emoji} **{boss.name}** waits.")
+            boss = self.content.monsters[self.floor_boss(node["floor"])]
+            region = self.zone_name(node["floor"])
+            final = node["floor"] == self.content.last_floor
+            self._log(f"🥁 {boss.emoji} **{boss.name}** guards the end of {region}."
+                      + (" This is the end of the journey." if final else ""))
+            first = "" if boss.id in exp.world.get("bosses", []) else " Nobody has ever beaten it."
+            self.notices.append(f"🥁 Run #{exp.number} has reached the end of {region}: {boss.emoji} "
+                                f"**{boss.name}** waits.{first}")
         elif node["kind"] == "hearth":
             self._hearth()
             return
@@ -745,7 +779,7 @@ class Dungeon:
         levels = [p.level for p in self.members()]
         over = max(0.0, round(sum(levels) / len(levels) - f.level - LEVEL_GRACE, 1)) if levels else 0.0
         hp_scale = (MONSTER_HP_SCALE * (1 + FLOOR_GROWTH * (floor - 1)) * crowd * self.twist("monster_hp", 1.0)
-                    * (1 + LEVEL_HP * over))
+                    * (1 + LEVEL_HP * over) * (1 + WORLD_HP * self.world_level()))
 
         def add_monster(mdef, twist="", hp=1.0):
             size = mdef.hp * hp_scale * hp * (1.5 if twist == "giant" else 1)
@@ -771,7 +805,7 @@ class Dungeon:
             return rng.choice(MONSTER_TWISTS) if rng.random() < MONSTER_TWIST_CHANCE.get(floor, 0.2) else ""
 
         if kind == "boss":
-            add_monster(self.content.monsters[self.exp.boss or f.boss])
+            add_monster(self.content.monsters[self.floor_boss(floor)])
             add_monster(pick())
             add_monster(pick())
         elif kind == "elite":
@@ -1360,7 +1394,8 @@ class Dungeon:
     def _grant_xp(self, player, amount):
         """XP (with gear bonuses and the veteran cut); level-ups are announced in the log."""
         s = self.stats(player)
-        amount = max(1, round(amount * (1 + s["xp"] / 100) * self.reward_factor(player) * self.twist("xp", 1.0)))
+        amount = max(1, round(amount * (1 + s["xp"] / 100) * self.reward_factor(player) * self.twist("xp", 1.0)
+                              * self.world_loot()))
         before = s["max_hp"]
         levels = ch.grant_xp(player, amount)
         if levels:
@@ -1708,7 +1743,7 @@ class Dungeon:
                     if floor in m.floors and not m.boss and not m.elite and m.weight]
             mdef = self.rng.choices(pool, weights=[m.weight for m in pool])[0]
             size = mdef.hp * MONSTER_HP_SCALE * (1 + FLOOR_GROWTH * (floor - 1)) * \
-                self._party_size(floor) ** PARTY_EXPONENT
+                self._party_size(floor) ** PARTY_EXPONENT * (1 + WORLD_HP * self.world_level())
             pid = max(p.pid for p in self.exp.room.problems) + 1
             self.exp.room.problems.append(Problem(pid=pid, kind="monster", ref=mdef.id, name=mdef.name,
                                                   emoji=mdef.emoji, size=max(1, round(size))))
@@ -2098,7 +2133,7 @@ class Dungeon:
             s = self.stats(p)
             factor = self.reward_factor(p)
             coins = round(self.rng.randint(3, 8) * floor * (1 + s["coins"] / 100) * self.twist("coins", 1.0)
-                          * (2 if room.kind == "treasure" else 1))
+                          * (2 if room.kind == "treasure" else 1) * self.world_loot())
             if inside:
                 p.run_coins += coins
             else:
@@ -2132,9 +2167,34 @@ class Dungeon:
             self._save_player(p)
         self._log("✨ **Room cleared!** " + " · ".join(lines))
         if room.boss:
+            self._boss_beaten(room)
+        if room.boss and room.floor == self.content.last_floor:
             self._victory(now)
         else:
             self._advance(now)
+
+    def _boss_beaten(self, room):
+        """Mark a region's boss down in the world's record, and pay everyone inside."""
+        exp = self.exp
+        beaten = exp.world.setdefault("bosses", [])
+        for p in room.problems:
+            if not p.boss:
+                continue
+            mdef = self.content.monsters[p.ref]
+            first = mdef.id not in beaten
+            if first:
+                beaten.append(mdef.id)
+            if room.floor == self.content.last_floor:
+                continue  # the victory says it
+            for m in self.members():
+                m.run_coins += round(REGION_BOSS_COINS * room.floor * self.world_loot())
+                self._save_player(m)
+            nxt = self.zone_name(room.floor + 1) if room.floor + 1 in self.content.floors else ""
+            self._log(f"👑 **{mdef.name}** has fallen! {self.zone_name(room.floor)} is behind you"
+                      + (f"; ahead lies **{nxt}**." if nxt else "."))
+            self.notices.append(f"👑 Run #{exp.number} beat {mdef.emoji} **{mdef.name}**"
+                                + (" for the first time ever!" if first else "!")
+                                + (f" On into **{nxt}**." if nxt else ""))
 
     def _find_hat(self, player, room, now):
         """Maybe a hat for someone who helped clear the room (looks only). Bosses always
@@ -2217,7 +2277,7 @@ class Dungeon:
         floor = exp.room.floor
         if floor + 1 in self.content.floors:
             self._floor_done(floor)
-            self._log(f"⬇️ The way opens down to **floor {floor + 1}**.")
+            self._log(f"⬇️ The way opens on to **floor {floor + 1}: {self.zone_name(floor + 1)}**.")
             self._start_floor(floor + 1)
         else:
             self._victory(now if now is not None else exp.last_activity_at)
@@ -2275,6 +2335,8 @@ class Dungeon:
             self._save_player(p)
         exp.members = []
         exp.status = "victory"
+        exp.world["wins"] = int(exp.world.get("wins", 0)) + 1
+        exp.world["level"] = int(exp.world.get("level", 0)) + 1
         exp.ended_at = now
         exp.next_at = now + NEXT_EXPEDITION_SECONDS
         who = ", ".join(f"**{n}**" for n in names) or "the brave"
@@ -2283,7 +2345,8 @@ class Dungeon:
         tries = f" It took {exp.number} run{'s' if exp.number != 1 else ''} so far." if exp.number > 1 else ""
         self.notices.append(f"🏆 **Run #{exp.number} is victorious!** {name} has fallen to {who}, with "
                             f"{exp.candle} of {exp.candle_max} lives to spare.{tries} "
-                            f"The way down to the Frozen Caverns is sealed with ice… for now.")
+                            f"🌍 **The world level rises to {exp.world['level']}:** every monster on the "
+                            f"journey is tougher now, and the loot richer.")
 
     def restart_run(self, now, why):
         """Close the run early and open a fresh one at once (when the dungeon itself changes):

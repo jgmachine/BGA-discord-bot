@@ -482,3 +482,39 @@ the floor's level, each level beyond that gives monsters +10% HP and +5% damage
 what's left grows), and noted once in the log. Simulated: a level-5 party on a fresh
 run goes from much easier than a level-1 party (1.5 vs 2.8 failed runs in 10 days) to
 a little easier (2.3).
+
+## The Journey South (Dec 17, 2026)
+
+The way down is a journey through five regions, one per floor, each with its own rooms, monsters,
+boss, felt map board and region painting. The idea came from the classic holiday-film trip from the
+North Pole through candy forests and gumdrop seas, with original names and art (no film references in
+the prompts).
+
+| Floor | Region | Level | Boss |
+|---|---|---|---|
+| 1 | The Toy Workshop | 1 | The Nutcracker Sentry (made gentler: 60 HP) |
+| 2 | The Peppermint Woods | 3 | The Candy Cane Colossus |
+| 3 | The Gumdrop Shallows | 5 | The Marshmallow Kraken |
+| 4 | The Frozen Caverns | 7 | The Icebound Carousel |
+| 5 | The Coal Pit | 9 | Krampus (the final boss; beating him wins the run) |
+
+- **Region bosses.** Every floor ends in its boss (`floors.bosses` in world.yaml). Only the last
+  floor's boss wins the run; the others pay everyone inside and open the next region
+  (`Dungeon._boss_beaten`).
+- **Monsters overlap neighbouring regions**: old workshop monsters drift into the Woods and Shallows,
+  and the deep ones (porcelain doll, icicle bats) into the Coal Pit. 12 new monsters, 3 new bosses, 10 new materials.
+- **`FLOOR_GROWTH` 0.25 → 0.12.** With five floors, 0.25 made the last regions unbeatable. Simulated
+  ten days at 0.12 (4–6 players, levels 1 and 6): most runs reach floor 3, a few reach the Coal Pit,
+  and an active group beats Krampus now and then (0.2–0.4 wins per ten days).
+- **World level** (`Expedition.world`, carried run to run, with bosses beaten, wins and the deepest
+  floor ever reached). Each won run adds one. Per level: monsters +8% HP (`WORLD_HP`) and +4% damage
+  (`WORLD_DAMAGE`); XP and coins +10% (`WORLD_LOOT`). It answers "folks get stronger": level scaling
+  covers who's in the fight, the world level covers how far the server has come.
+- **The storybook journey map** (`mapdraw.draw_journey`, art `maps/journey` and `regions/*`): shown
+  under the floor map behind 🗺️ Map. Regions the world has reached are painted, the rest grey with
+  "?", a red tick on each boss beaten, the road walked this run in red, and the party's candle.
+- The Nutcracker was marked beaten at launch: the server beat it when it guarded the old floor 3.
+- `RUN_RESET` "2026-12-17-journey" closed run #2 so the five-region map could start.
+- Art: 48 new pictures and 81 of 90 new state pictures. The key hit its spend limit before nine states
+  (the Switchling's attacking/stunned/defeated, and all six of the Naughty List's); those show the
+  portrait until `tools/render_art.py` paints them (it renders only what's missing).
