@@ -135,6 +135,19 @@ ANNOUNCEMENTS = [
             "found: levels, gear, stashes and hats are all kept.",
         ],
     },
+    {
+        "id": "2026-12-17-dungeon-level-scaling",
+        "date": "2026-12-17",
+        "channel": "dungeon",
+        "title": "Monsters size you up",
+        "lines": [
+            "📈 **Monsters now match the party's level.** When the people in a fight are well above the "
+            "floor's level, the monsters get tougher and hit harder, so high levels still get a real fight.",
+            "🧮 It goes by the **average level of who's fighting**, and when someone strong joins mid-fight, "
+            "only what's left of the monsters toughens up.",
+            "🌱 Newcomers still get their rookie's luck on floors above their level.",
+        ],
+    },
 ]
 
 

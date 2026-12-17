@@ -1391,6 +1391,21 @@ def test_a_run_can_be_restarted_and_everyone_inside_keeps_their_loot():
     d.restart_run(1_800_000_100, "again.")  # with nobody inside, it just opens the next run
     assert d.exp.number == number + 2
 
+
+def test_monsters_toughen_for_a_party_well_above_the_floor():
+    weak, _ = make(12)
+    strong, store = make(12)
+    add_player(weak, 1, level=1)
+    add_player(strong, 1, level=6)  # floor 1 is level 1: 4 levels beyond the grace
+    weak.set_order(1, "p1", f"attack:{monster(weak).pid}", T0)
+    strong.set_order(1, "p1", f"attack:{monster(strong).pid}", T0)
+    assert weak.level_over() == 0 and strong.level_over() == 4
+    sizes = [m.size for m in strong.open_problems("monster")]
+    base = [m.size for m in weak.open_problems("monster")]
+    assert all(s > b for s, b in zip(sizes, base)), (sizes, base)
+    assert strong.exp.room.over == 4 and any("toughen up" in line for line in strong.exp.between)
+    assert abs(strong.level_push() - (1 + 4 * ex.LEVEL_DAMAGE)) < 1e-9 and weak.level_push() == 1
+
 if __name__ == "__main__":
     import inspect
     failures = 0
