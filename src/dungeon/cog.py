@@ -5,6 +5,7 @@ import asyncio
 import io
 import json
 import logging
+import random
 import time
 
 import discord
@@ -14,7 +15,7 @@ from discord.ext import commands, tasks
 from src import announcements
 from src.config import Config
 
-from . import render
+from . import avatar, render
 from .db import DungeonDatabase, SqliteStore
 from .engine import characters as ch
 from .engine.content import load_content, validate
@@ -24,7 +25,7 @@ logger = logging.getLogger("dungeon")
 NO_PINGS = discord.AllowedMentions.none()
 BUMP_COOLDOWN = 20        # seconds between moving the room board back to the bottom
 BURIED_REPOST = 10 * 60   # chat this long below the board brings it back down even if nothing changed
-LAYOUT_FORMAT = "scene4"  # the room board with one picture: the drawn fight (the map is a button)
+LAYOUT_FORMAT = "scene5"  # the room board with one picture: the drawn fight, with emoji characters
 DATA_VERSION = "mud2"     # bump to wipe the dungeon once (characters and expedition): mud2 is the combat overhaul
 STAT_BUTTONS = (("might", "💪"), ("agility", "🏃"), ("wits", "🧠"), ("vitality", "❤️"))
 
@@ -327,12 +328,13 @@ class DungeonCog(commands.Cog):
                                                     view=StarterView(self), ephemeral=True)
             return
         await interaction.response.send_message(embed=render.character_embed(self.dungeon, player, time.time(), note),
-                                                view=CharacterView(self, player), ephemeral=True)
+                                                view=CharacterView(self, player), file=portrait(player),
+                                                ephemeral=True)
 
     async def refresh_panel(self, interaction, note=None):
         player = self.dungeon.player(interaction.user.id)
         await interaction.response.edit_message(embed=render.character_embed(self.dungeon, player, time.time(), note),
-                                                view=CharacterView(self, player))
+                                                view=CharacterView(self, player), attachments=[portrait(player)])
 
     @app_commands.command(name="dungeon", description="Your Workshop Below character: stats, gear and bag")
     async def dungeon_command(self, interaction: discord.Interaction):
@@ -362,6 +364,12 @@ def _texts(components):
         yield from _texts(getattr(c, "children", None) or getattr(c, "components", None))
 
 
+def portrait(player):
+    """Their emoji character, for the corner of the character panel."""
+    return discord.File(io.BytesIO(avatar.portrait_png(avatar.look_for(player.look, player.user_id))),
+                        filename="me.png")
+
+
 class StarterView(discord.ui.View):
     def __init__(self, cog):
         super().__init__(timeout=600)
@@ -380,7 +388,8 @@ class StarterView(discord.ui.View):
                 store.save_player(ch.new_player(self.cog.content, interaction.user.id,
                                                 interaction.user.display_name, starter, time.time()))
         await self.cog.refresh_panel(
-            interaction, note="Welcome, adventurer! Close this and press ⚔️ Pick your move on the room board.")
+            interaction, note="Welcome, adventurer! Press 🎨 Look to make your character, then close this "
+                              "and press ⚔️ Pick your move on the room board.")
 
 
 class CharacterView(discord.ui.View):
@@ -440,6 +449,11 @@ class CharacterView(discord.ui.View):
             give = discord.ui.Button(label="Give an item", emoji="🎁", row=4)
             give.callback = self._give
             self.add_item(give)
+
+        look = discord.ui.Button(label="Look", emoji="🎨", row=4,
+                                 style=discord.ButtonStyle.primary if not avatar.made(player.look) else discord.ButtonStyle.secondary)
+        look.callback = self._look
+        self.add_item(look)
 
         refresh = discord.ui.Button(label="Refresh", emoji="🔄", row=4)
         refresh.callback = self._refresh
@@ -501,6 +515,13 @@ class CharacterView(discord.ui.View):
     async def _refresh(self, interaction):
         await self.cog.refresh_panel(interaction)
 
+    async def _look(self, interaction):
+        player = self._player(interaction)
+        if player is None:
+            await self.cog.refresh_panel(interaction)
+            return
+        await LookView.show(self.cog, interaction, player)
+
 
 def giveable(content, player, inside):
     """What someone can hand over: unequipped, not a unique, and within reach (just the bag on a run)."""
@@ -556,6 +577,96 @@ class GiveView(discord.ui.View):
             if result.ok:
                 self.cog.dungeon.dirty = True
         await self.cog.refresh_panel(interaction, note=result.message)
+
+    async def _back(self, interaction):
+        await self.cog.refresh_panel(interaction)
+
+
+class LookView(discord.ui.View):
+    """🎨 The character creator, in place of the character panel: menus for face, skin tone,
+    hair and hair colour (each pick saved at once), a hat button for the hats they've found,
+    🎲 Random and ↩️ Back."""
+
+    def __init__(self, cog, player):
+        super().__init__(timeout=900)
+        self.cog = cog
+        look = avatar.look_of(avatar.look_for(player.look, player.user_id))
+
+        def menu(key, placeholder, row, options):
+            select = discord.ui.Select(placeholder=placeholder, row=row, options=options)
+            select.callback = self._pick(key)
+            self.add_item(select)
+
+        menu("face", "Face", 0, [discord.SelectOption(label=f["name"], value=k, emoji=f["emoji"], default=k == look["face"])
+                                 for k, f in avatar.FACES.items()])
+        menu("tone", "Skin tone", 1, [discord.SelectOption(label=t["name"], value=k, default=k == look["tone"])
+                                      for k, t in avatar.TONES.items()])
+        menu("hair", "Hair", 2, [discord.SelectOption(label=name, value=k, default=k == look["hair"])
+                                 for k, name in avatar.HAIR_STYLES.items()])
+        menu("hair_color", "Hair colour", 3, [discord.SelectOption(label=k.title(), value=k, default=k == look["hair_color"])
+                                              for k in avatar.HAIR_COLORS])
+        rand = discord.ui.Button(label="Random", emoji="🎲", row=4)
+        rand.callback = self._random
+        self.add_item(rand)
+        if player.hats:
+            hat = look["hat"]
+            emoji, _, name = ch.HATS[hat].partition(" ") if hat else ("🙅", "", "No hat")
+            button = discord.ui.Button(label=f"Hat: {name}", emoji=emoji, row=4, style=discord.ButtonStyle.primary)
+        else:
+            button = discord.ui.Button(label="No hats found yet", emoji="🎩", row=4, disabled=True)
+        button.callback = self._next_hat
+        self.add_item(button)
+        back = discord.ui.Button(label="Back", emoji="↩️", row=4)
+        back.callback = self._back
+        self.add_item(back)
+
+    @staticmethod
+    async def show(cog, interaction, player, note=None):
+        file = discord.File(io.BytesIO(avatar.preview_png(avatar.look_for(player.look, player.user_id))),
+                            filename="look.png")
+        await interaction.response.edit_message(embed=render.look_embed(player, note), view=LookView(cog, player),
+                                                attachments=[file])
+
+    async def _change(self, interaction, change):
+        """Apply change(look) to their saved look, save it, and show the creator again."""
+        async with self.cog.lock:
+            d = self.cog.dungeon
+            player = d.player(interaction.user.id)
+            if player is None:
+                note = None
+            else:
+                look = avatar.look_of(avatar.look_for(player.look, player.user_id))
+                note = change(look)
+                if look["hat"] not in player.hats:
+                    look["hat"] = None
+                player.look = look
+                d.store.save_player(player)
+                d.dirty = True  # the board's picture shows the new look
+        if player is None:
+            await self.cog.open_panel(interaction)
+        else:
+            await LookView.show(self.cog, interaction, player, note)
+
+    def _pick(self, key):
+        async def callback(interaction):
+            value = interaction.data["values"][0]
+            await self._change(interaction, lambda look: look.update({key: value}))
+        return callback
+
+    async def _random(self, interaction):
+        def change(look):  # everything but their skin tone and hat
+            rng = random.Random()
+            look.update(face=rng.choice(list(avatar.FACES)), hair=rng.choice(list(avatar.HAIR_STYLES)),
+                        hair_color=rng.choice(list(avatar.HAIR_COLORS)))
+        await self._change(interaction, change)
+
+    async def _next_hat(self, interaction):
+        player = self.cog.dungeon.player(interaction.user.id)
+        hats = [None] + [h for h in ch.HATS if player and h in player.hats]
+
+        def change(look):
+            look["hat"] = hats[(hats.index(look["hat"]) + 1) % len(hats) if look["hat"] in hats else 0]
+        await self._change(interaction, change)
 
     async def _back(self, interaction):
         await self.cog.refresh_panel(interaction)

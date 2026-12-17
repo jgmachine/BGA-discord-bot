@@ -36,6 +36,7 @@ Combat is meant to feel real and to need a party:
 import logging
 import math
 import random
+import time
 from dataclasses import asdict, dataclass, field, fields
 
 from . import characters as ch
@@ -64,6 +65,8 @@ BLIND_AIM, TANGLE_AIM = 25, 20  # % off your chance to hit while blinded or tang
 ACT_XP = 3                      # XP for every round you act
 TRAP_CHANCE = 0.3               # per open trap, per round, chance it catches someone
 LOOT_CHANCE = 35                # % chance of an item per contributor when a room clears
+HAT_CHANCE = 8                  # % chance of a hat (looks only) per contributor in an ordinary room
+HAT_RARE = 30                   # ... in an elite or treasure room (bosses always drop one)
 DISARM_FAIL = 20                # % chance a disarm attempt sets the trap off on you
 CLEAR_HEAL = 0.3                # share of max HP everyone inside recovers when a room is cleared
 VICTORY_COINS = 25              # per floor reached, to everyone still inside
@@ -1247,7 +1250,8 @@ class Dungeon:
             people.append({"id": uid, "name": p["name"], "hp": max(0, hp), "max_hp": p["max_hp"],
                            "was": hp_before.get(uid, hp), "move": order or "idle",
                            "dealt": dealt, "fell": uid not in exp.members,
-                           "stamina": now_p.stamina if now_p else 0})
+                           "stamina": now_p.stamina if now_p else 0,
+                           "look": dict(now_p.look) if now_p else {}})
         return {"title": title, "room": room.template, "art": self.content.rooms[room.template].art,
                 "lives": [exp.candle, exp.candle_max], "foes": foes, "people": people}
 
@@ -1263,7 +1267,8 @@ class Dungeon:
                 cap = self.stats(p)["max_hp"]
                 hp = max(0, min(p.hp, cap))
                 people.append({"id": uid, "name": p.name, "hp": hp, "max_hp": cap, "was": hp,
-                               "move": "hp", "dealt": {}, "fell": False, "stamina": p.stamina})
+                               "move": "hp", "dealt": {}, "fell": False, "stamina": p.stamina,
+                               "look": dict(p.look)})
         return {"title": f"{self.place(room)} · {self.room_def().name} · Round {room.rounds + 1} next",
                 "room": room.template, "art": self.room_def().art, "lives": [exp.candle, exp.candle_max],
                 "foes": self._scene_foes(room, {f.pid for f in room.problems if f.resolved}),
@@ -2067,6 +2072,9 @@ class Dungeon:
                 item = self._give_unique(p, None)
                 if item:
                     got += f", {ch.item_label(self.content, item)}"
+            hat = self._find_hat(p, room, now)
+            if hat:
+                got += f", {ch.HATS[hat]}"
             if factor < 1:
                 got += " (veteran: reduced rewards)"
             lines.append(f"**{p.name}** {got}")
@@ -2081,6 +2089,32 @@ class Dungeon:
             self._victory(now)
         else:
             self._advance(now)
+
+    def _find_hat(self, player, room, now):
+        """Maybe a hat for someone who helped clear the room (looks only). Bosses always
+        drop one, with a crown first; elite and treasure rooms often; other rooms now and
+        then. In December, the first hat anyone finds is a Santa hat."""
+        missing = [h for h in ch.HATS if h not in player.hats]
+        if not missing:
+            return None
+        chance = 100 if room.boss else HAT_RARE if room.kind in ("elite", "treasure") else HAT_CHANCE
+        if self.rng.random() * 100 >= chance:
+            return None
+        if "santa" in missing and time.localtime(now).tm_mon == 12:
+            hat = "santa"
+        elif room.boss and "crown" in missing:
+            hat = "crown"
+        else:
+            hat = self.rng.choice([h for h in missing if h not in ("santa", "crown")] or missing)
+        player.hats.append(hat)
+        worn = not (player.look or {}).get("hat")
+        if worn:  # their first hat goes straight on, so they see it in the next picture
+            player.look = {**player.look, "hat": hat}
+        self._log(f"🎩 **{player.name}** found a **{ch.HATS[hat]}**!")
+        ch.add_news(player, f"🎩 You found a {ch.HATS[hat]}! "
+                            + ("You're wearing it now. " if worn else "")
+                            + "Change hats in 🎒 Character → 🎨 Look.")
+        return hat
 
     def _give_unique(self, player, source):
         """A unique for this player, if there's one they haven't found yet."""

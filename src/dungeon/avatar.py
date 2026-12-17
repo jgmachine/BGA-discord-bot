@@ -7,10 +7,13 @@ A look is a small dict, kept on the player:
 
 The art is built once by tools/build_avatars.py into art/avatar/; this only stacks PNGs.
 """
+import io
+import random
 from functools import lru_cache
 
 from PIL import Image, ImageChops
 
+from .engine import characters as ch
 from .engine.content import ART_DIR
 
 ART = ART_DIR / "avatar"
@@ -63,12 +66,29 @@ HAIR_COLORS = {"black": "#2B2F33", "brown": "#7A4A2A", "auburn": "#B5532F", "blo
                "grey": "#AEB8C2", "white": "#F2F5F7", "blue": "#4D9DE0", "pink": "#F08DB4",
                "green": "#6DBE45", "purple": "#9B6FD3"}
 
-# Hats are found, not picked: loot to wear. Santa's is the season's prize.
-HATS = {"santa": "🎅 Santa hat", "wizard": "🧙 Wizard hat", "tophat": "🎩 Top hat",
-        "crown": "👑 Crown", "grad": "🎓 Scholar's cap", "cap": "🧢 Cap", "helmet": "🪖 Helmet",
-        "rescue": "⛑️ Rescue helmet", "sunhat": "👒 Sun hat"}
+# Hats are found, not picked: loot to wear (the list lives with the rest of the loot).
+HATS = ch.HATS
 
 DEFAULT_LOOK = {"face": "smile", "tone": "yellow", "hair": "none", "hair_color": "brown", "hat": None}
+
+
+def default_look(user_id):
+    """Someone who hasn't made a character yet: classic yellow, with a face and hair picked
+    from their id, so they look the same every round (and different from each other)."""
+    rng = random.Random(user_id)
+    return {"face": rng.choice(["smile", "grin", "beam", "happy", "blush", "cool", "nerd", "calm", "wink"]),
+            "tone": "yellow", "hair": rng.choice(["none", "short", "long", "curly", "spiky", "bun", "bob"]),
+            "hair_color": rng.choice(["black", "brown", "auburn", "blonde", "grey"]), "hat": None}
+
+
+def made(raw):
+    """Whether they've picked their own look yet (a found hat alone doesn't count)."""
+    return "face" in (raw or {})
+
+
+def look_for(raw, user_id):
+    """Their look, with anything they haven't picked yet from the look they were given."""
+    return look_of({**default_look(user_id), **(raw or {})})
 
 
 def look_of(raw):
@@ -147,3 +167,30 @@ def mood_for(person, best=0):
     if person.get("max_hp") and person.get("was", person["hp"]) - person["hp"] >= person["max_hp"] * 0.25:
         return "hit"  # a big hit: a quarter of their HP or more in one round
     return None
+
+
+def preview_png(raw_look):
+    """The creator's picture: the character big, and beside it how it reacts in a fight."""
+    from PIL import ImageDraw, ImageFont
+    W, H = 900, 380
+    img = Image.new("RGBA", (W, H), (30, 26, 24, 255))
+    img.alpha_composite(draw(raw_look, 340), (20, 20))
+    d = ImageDraw.Draw(img)
+    font = ImageFont.load_default(size=22)
+    d.text((395, 40), "In a fight:", font=font, fill=(245, 232, 205))
+    for i, (mood, label) in enumerate((("mvp", "MVP"), ("hit", "big hit"), ("low", "nearly down"),
+                                       ("idle", "idle"), ("fallen", "fell"))):
+        x = 385 + (i % 3) * 170
+        y = 80 + (i // 3) * 150
+        img.alpha_composite(draw(raw_look, 120, mood), (x + 15, y))
+        d.text((x + 75, y + 130), label, font=font, fill=(200, 190, 170), anchor="mm")
+    out = io.BytesIO()
+    img.convert("RGB").save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+def portrait_png(raw_look, size=160):
+    """Just the character, on a clear background, for the character panel's corner."""
+    out = io.BytesIO()
+    draw(raw_look, size).save(out, "PNG", optimize=True)
+    return out.getvalue()

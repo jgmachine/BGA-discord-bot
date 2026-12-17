@@ -163,10 +163,11 @@ def _head(person, label, label_color, mvp=False, size=HEAD, best=0):
     if frac > 0:
         d.arc(ring, -90, -90 + 360 * frac, fill=GREEN if frac > 0.35 else RED, width=g)
     fell = person.get("fell")
-    if person.get("look") is not None:  # their character, its face showing how the round went
+    if "look" in person:  # their character, its face showing how the round went
         d.ellipse((cx - size // 2, cy - size // 2, cx + size // 2, cy + size // 2), fill=(58, 48, 42))
         big = round(size * 1.3)  # the canvas has room for hair and a hat around the face
-        pic = avatar.draw(person["look"], big, avatar.mood_for(person, best))
+        look = avatar.look_for(person["look"], person["id"])
+        pic = avatar.draw(look, big, avatar.mood_for(person, best))
         if fell:
             pic = ImageEnhance.Color(pic).enhance(0.35)
         top = cy - round(big * 0.58)  # the face sits a little below the canvas's middle

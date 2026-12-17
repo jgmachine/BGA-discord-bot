@@ -1,7 +1,7 @@
 # Emoji characters (sketch)
 
-Status: **sketched, not wired in.** The art and the drawer exist; nobody can make a
-character yet, and nothing in the live game changes until a player has a saved look.
+Status: **live** (Dec 16, 2026). Everyone appears as a character in the round picture:
+the look they made, or until then one given from their id (classic yellow, a face and hair).
 
 ## What a character is
 
@@ -28,10 +28,11 @@ otherwise shows your own look:
 
 ## The creator
 
-Opened from **🎒 Character → 🎨 Look**, and offered the first time someone joins a run.
-It's private (only you see it): a big preview, the five moods, menus for face, skin tone,
-hair and hair colour, a row of the hats you've found, and **Save**, **🎲 Random** and
-**Start over**. Discord menus show the real emoji next to each choice.
+Opened from **🎒 Character → 🎨 Look** (the button is blue until you've made one; the
+welcome note points to it). It's private: a big preview with the moods, menus for face,
+skin tone, hair and hair colour (each pick saves at once), a hat button, **🎲 Random**
+(keeps your skin tone and hat) and **↩️ Back**. The character panel shows your
+character in its corner.
 
 ## How it's built
 
@@ -43,15 +44,17 @@ hair and hair colour, a row of the hats you've found, and **Save**, **🎲 Rando
   their scene entry carries a `look`.
 - Credits: `src/dungeon/art/avatar/CREDITS.md` (Twemoji is CC-BY 4.0).
 
+## Hats
+
+Looks only, no stats. When a room clears, each helper may find one they don't have:
+every boss drops one (a 👑 crown first), elite and treasure rooms 30%, other rooms 8%.
+In December the first hat anyone finds is the 🎅 Santa hat. A first hat goes straight
+on; the 🎨 Look panel's hat button cycles through the ones they've found.
+
 ## Still to decide
 
-1. **Where hats drop.** Ideas: the 🎅 Santa hat from Krampus or a December treasure room;
-   the crown from a floor boss; others as rare loot. Are hats only looks, or do they
-   also carry a small bonus like other gear?
-2. **The HP ring.** Big hair and hats cover part of the ring around the face. Keep it, or
+1. **The HP ring.** Big hair and hats cover part of the ring around the face. Keep it, or
    show HP as a small bar under the face?
-3. **Nudging people to make one.** Offer the creator when someone joins a run, or post
-   once in #dungeon?
-4. **Later: emojis as the game.** Collecting unidentified emojis to use as attacks,
+2. **Later: emojis as the game.** Collecting unidentified emojis to use as attacks,
    identifying them, and a server-wide compendium where whoever donates a discovery
    gets their name on the page. Parked until characters are in.

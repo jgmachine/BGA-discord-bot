@@ -108,6 +108,8 @@ class Player:
     recover_until: float = 0.0  # in the infirmary until then (after falling)
     effects: dict = field(default_factory=dict)  # bleed/daze/blind/tangle -> rounds left
     stamina: int = 0            # ⚡ for special moves, on a run: +1 a round you act, up to STAMINA_MAX
+    look: dict = field(default_factory=dict)  # their emoji character (see src/dungeon/avatar.py); {} = not made yet
+    hats: list = field(default_factory=list)  # hats they've found, to wear in the 🎨 Look panel
 
     # -- serialization --
     def to_dict(self):
@@ -371,6 +373,12 @@ def rest(player, max_hp, now):
         player.hp = min(max_hp, player.hp + gained)
         player.hp_at = now
     return player.hp
+
+
+# Hats: found on runs, then worn on your emoji character. Looks only, no stats.
+HATS = {"santa": "🎅 Santa hat", "wizard": "🧙 Wizard hat", "tophat": "🎩 Top hat",
+        "crown": "👑 Crown", "grad": "🎓 Scholar's cap", "cap": "🧢 Cap", "helmet": "🪖 Helmet",
+        "rescue": "⛑️ Rescue helmet", "sunhat": "👒 Sun hat"}
 
 
 def add_news(player, line):
