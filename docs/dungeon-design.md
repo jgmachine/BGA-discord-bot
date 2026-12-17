@@ -191,7 +191,7 @@ spot anyone has found.
   regenerating, gilded (gold material: a new weakness) or giant.
 - **Uniques** (items.yaml, `unique: true`): never random drops, one of each per player. Powers:
   flinch, sure-hands, reveal, keep-half, crush-heal, plus an aim aura.
-- **The map image** is drawn by `mapdraw.py` with Pillow: the painted parchment
+- **The map image** is drawn by `mapdraw.py` with Pillow: the felt map board
   (art/maps/workshop) and painted medallions (art/icons), with procedural ink paths, the trail in
   red, cleared rooms stamped, unreachable rooms faded, open doors ringed gold with vote counts,
   and the candle on a plaque. The board carries it (alone, big, at a fork); 🗺️ Map shows it
@@ -423,13 +423,18 @@ Later phases add `dungeon_graves` (floor, player, message, lootable items).
 
 **The locked art style** (it's in `prompts.json`; never change it per image):
 
-> Dark fairytale storybook illustration in textured gouache with loose ink
-> linework. Wintry muted palette of deep blues, slate greys and bone white, cut
-> by warm candlelight reds and golds. Slightly exaggerated, whimsical
-> proportions; dramatic chiaroscuro lighting; soft painted vignette at the edges.
-> Unsettling rather than gory: menace comes from shadow, posture and implication.
-> Square composition, single clear focal subject, readable at small size. No
-> text, letters, logos, borders or watermarks.
+> A photographed miniature from a vintage 1960s-style holiday stop-motion TV
+> special: handmade felt, wool, painted-wood and wire puppets with visible
+> stitching, tabletop sets of cardboard, balsa, glitter and cotton-wool snow,
+> warm candy colors under studio lamps. Cute and silly, but a little unhinged.
+> (Full text in `prompts.json`.)
+
+Until Dec 17, 2026 the style was dark-fairytale gouache; everything was repainted
+then, and the map became a felt board. Rooms are painted empty ("no elves, people
+or puppets in view") so the monsters stand out. Six monsters' state pictures
+(Krampus, toy train, marionette elf, ginger snapper, porcelain doll, and the rocking
+horse's stunned and defeated) weren't repainted yet when the API key's spend
+limit was hit: until they are, those show the portrait in every state.
 
 **Art naming:** `zones/<id>`, `rooms/<id>`, `monsters/<id>`, `bosses/<id>`,
 `items/<id>`, `events/<id>`. The style test produced `zones/toy-workshop`,

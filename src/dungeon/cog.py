@@ -25,7 +25,8 @@ logger = logging.getLogger("dungeon")
 NO_PINGS = discord.AllowedMentions.none()
 BUMP_COOLDOWN = 20        # seconds between moving the room board back to the bottom
 BURIED_REPOST = 10 * 60   # chat this long below the board brings it back down even if nothing changed
-LAYOUT_FORMAT = "scene5"  # the room board with one picture: the drawn fight, with emoji characters
+LAYOUT_FORMAT = "scene6"  # the room board with one picture: the drawn fight, with emoji characters
+RUN_RESET = "2026-12-17-stop-motion"  # change to close the current run and start a fresh one, once
 DATA_VERSION = "mud2"     # bump to wipe the dungeon once (characters and expedition): mud2 is the combat overhaul
 STAT_BUTTONS = (("might", "💪"), ("agility", "🏃"), ("wits", "🧠"), ("vitality", "❤️"))
 
@@ -46,6 +47,11 @@ class DungeonCog(commands.Cog):
         if problems:
             logger.error(f"Dungeon content problems: {problems}")
         self.dungeon = Dungeon(self.content, SqliteStore(self.db))
+        if self.db.get_state("run_reset") != RUN_RESET:
+            # The dungeon changed under the current run (new art): a fresh run, once.
+            self.db.set_state("run_reset", RUN_RESET)  # first, so a crash can't repeat it
+            self.dungeon.restart_run(time.time(), "the whole workshop has been rebuilt, puppets and all.")
+            logger.info(f"🔄 Dungeon run restarted ({RUN_RESET})")
         self.lock = asyncio.Lock()
         self.message = None   # the room board
         self.buried_at = 0.0  # when something was first posted below the board (0 = it's at the bottom)

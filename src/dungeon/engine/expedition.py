@@ -2256,6 +2256,23 @@ class Dungeon:
                             f"{exp.candle} of {exp.candle_max} lives to spare.{tries} "
                             f"The way down to the Frozen Caverns is sealed with ice… for now.")
 
+    def restart_run(self, now, why):
+        """Close the run early and open a fresh one at once (when the dungeon itself changes):
+        everyone inside is carried home with everything they carry, like a victory without the
+        prize. Levels, gear, stashes and what's been learned are kept."""
+        exp = self.exp
+        if exp is not None and exp.active:
+            for p in self.members():
+                banked = self._bank(p)
+                ch.add_news(p, f"🔄 Run #{exp.number} was closed early: {why} You were carried home{banked}.")
+                self._save_player(p)
+            exp.members = []
+            exp.status = "abandoned"
+            exp.ended_at = now
+            self.notices.append(f"🔄 **Run #{exp.number} is closed early:** {why} Everyone inside was carried "
+                                f"home with what they'd found. **Run #{exp.number + 1} starts now.**")
+        self.start_expedition(now)
+
     def _end(self, status, now):
         exp = self.exp
         for p in self.members():

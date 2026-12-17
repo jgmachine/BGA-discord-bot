@@ -1,4 +1,4 @@
-"""Draws the run's map for the current floor: the painted parchment (art/maps), each room as
+"""Draws the run's map for the current floor: the felt map board (art/maps), each room as
 one of the painted medallions (art/icons), the paths between them in ink, the way the party
 came in red, what's been cleared stamped, the doors open for a vote ringed in gold, and the
 candle along the top. The layout is procedural; every run's map is different."""
@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 from .engine.content import ART_DIR
 
 W, H = 1200, 800
-AREA = (215, 300, 1010, 620)      # where rooms go on the parchment (left, top, right, bottom)
+AREA = (215, 290, 960, 590)       # where rooms go on the felt board (left, top, right, bottom)
 ICON = 104                        # a room's medallion, in pixels
 INK = (74, 50, 30)
 RED_INK = (150, 28, 22)

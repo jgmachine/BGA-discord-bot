@@ -122,6 +122,19 @@ ANNOUNCEMENTS = [
             "already knocked off.",
         ],
     },
+    {
+        "id": "2026-12-17-dungeon-stop-motion",
+        "date": "2026-12-17",
+        "channel": "dungeon",
+        "title": "The workshop is rebuilt, puppets and all",
+        "lines": [
+            "🧸 **The whole dungeon has a new look:** handmade felt-and-wood puppets, cotton-wool snow, "
+            "and toys that have clearly lost their minds. Every monster, room and the map are repainted.",
+            "🗺️ **The map is a felt board now**, with button-and-spool scenery and felt room tokens.",
+            "🔄 **A fresh run starts now.** Anyone who was inside was carried home with everything they'd "
+            "found: levels, gear, stashes and hats are all kept.",
+        ],
+    },
 ]
 
 
