@@ -14,3 +14,13 @@ porcelain: {name: porcelain, weak: crush, resist: slash}
 paper: {name: wrapping paper, weak: flame, resist: pierce}
 fur: {name: matted fur, weak: pierce, resist: flame}
 gold: {name: gilt, weak: pierce, resist: slash}   # the "Gilded" twist: a new weakness to find
+peppermint: {name: peppermint brittle, weak: crush, resist: slash}
+sugar: {name: spun sugar, weak: flame, resist: crush}
+taffy: {name: taffy, weak: slash, resist: crush}
+licorice: {name: licorice, weak: pierce, resist: slash}
+gummy: {name: gummy, weak: slash, resist: pierce}
+jellybean: {name: jellybean shell, weak: crush, resist: flame}
+marshmallow: {name: marshmallow, weak: flame, resist: pierce}
+ice: {name: ice, weak: flame, resist: pierce}
+frost: {name: frozen wood, weak: crush, resist: flame}
+coal: {name: coal, weak: crush, resist: flame}

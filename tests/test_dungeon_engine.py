@@ -659,9 +659,10 @@ def test_every_run_draws_a_new_map_that_holds_together():
                             ta, tb = nodes[a]["slot"], nodes[b]["slot"]
                             assert not ((sa < so and ta > tb) or (sa > so and ta < tb)), "paths cross"
             if n["kind"] == "boss":
-                assert n["floor"] == CONTENT.last_floor and f.bosses
+                assert f.bosses and n["layer"] == f.rooms
         boss = [nid for nid, n in nodes.items() if n["kind"] == "boss"]
-        assert len(boss) == 1 and d.exp.boss in CONTENT.floors[CONTENT.last_floor].bosses
+        assert len(boss) == len(CONTENT.floors), "every region ends in its boss"
+        assert d.exp.boss in CONTENT.floors[CONTENT.last_floor].bosses
     assert len(shapes) > 30, "maps vary from run to run"
 
 
@@ -951,7 +952,8 @@ def test_victory_then_a_short_countdown_to_the_next_expedition():
     sure_hits(d)
     add_player(d, 1)
     move(d, 1)
-    d.exp.room = d._new_room(3, 5, boss=True)
+    last = CONTENT.last_floor
+    d.exp.room = d._new_room(last, 5, boss=True)
     for p in d.exp.room.problems:
         p.size = 1
     for _ in range(5):
@@ -962,9 +964,51 @@ def test_victory_then_a_short_countdown_to_the_next_expedition():
         next_round(d)
     assert d.exp.status == "victory" and d.exp.next_at == d.exp.ended_at + ex.NEXT_EXPEDITION_SECONDS
     assert any("victorious" in n for n in d.notices)
+    assert any("world level rises to 1" in n for n in d.notices)
+    assert d.exp.boss in d.exp.world["bosses"]
     assert not d.tick(d.exp.next_at - 1)
     assert d.tick(d.exp.next_at)
     assert d.exp.active and d.exp.number == 2 and d.exp.room.floor == 1
+    assert d.world_level() == 1 and d.exp.world["wins"] == 1, "the world level carries into the next run"
+
+
+def test_a_regions_boss_opens_the_next_region_instead_of_ending_the_run():
+    d, store = make(13)
+    sure_hits(d)
+    add_player(d, 1)
+    move(d, 1)
+    d.exp.room = d._new_room(2, 4, boss=True)
+    assert any(p.ref == "candy-cane-colossus" for p in d.exp.room.problems)
+    for p in d.exp.room.problems:
+        p.size = 1
+    for _ in range(5):
+        if d.exp.room.floor != 2:
+            break
+        set_hp(store, 1, 999)
+        move(d, 1)
+        next_round(d)
+    assert d.exp.active and d.exp.status == "active" and d.exp.room.floor == 3
+    assert "candy-cane-colossus" in d.exp.world["bosses"] and d.exp.world["deepest"] == 3
+    assert any("first time ever" in n for n in d.notices)
+    assert d.zone_name() == "The Gumdrop Shallows"
+
+
+def test_the_world_level_makes_monsters_tougher_and_rooms_richer():
+    d, _ = make(4)
+    add_player(d, 1)
+    plain = d._new_room(2, 2, kind="fight")
+    d.exp.world["level"] = 5
+    d.rng = random.Random(4)
+    tough = d._new_room(2, 2, kind="fight")
+    d.rng = random.Random(4)
+    d.exp.world["level"] = 0
+    again = d._new_room(2, 2, kind="fight")
+    assert [p.ref for p in again.problems] == [p.ref for p in tough.problems]
+    hp = lambda room: sum(p.size for p in room.problems if p.kind == "monster")  # noqa: E731
+    assert hp(tough) > hp(again) * 1.3
+    d.exp.world["level"] = 5
+    assert d.level_push() > 1.15 and d.world_loot() == 1.5
+    del plain
 
 
 def test_an_expedition_nobody_is_in_is_abandoned_after_two_days():

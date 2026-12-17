@@ -18,7 +18,7 @@ candy-cane-shiv:
   damage: [2, 3]
   value: 6
   weight: 8
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   starter: true
   flavor: Sharpened to a minty point. Strikes twice.
 
@@ -30,7 +30,7 @@ ornament-shard:
   mods: {crit: 3}
   value: 8
   weight: 6
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: A jagged sliver of a glass bauble. It still reflects the tree lights.
 
 santas-letter-opener:
@@ -41,7 +41,7 @@ santas-letter-opener:
   mods: {wits: 1}
   value: 14
   weight: 3
-  floors: [2, 3]
+  floors: [2, 3, 4, 5]
   flavor: Has opened a billion wish lists. Knows what you asked for.
 
 workshop-hammer:
@@ -51,7 +51,7 @@ workshop-hammer:
   damage: [3, 6]
   value: 6
   weight: 8
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   starter: true
   flavor: Built toys for a century. Now it unbuilds them. Can stun.
 
@@ -62,7 +62,7 @@ nutcracker-mallet:
   damage: [4, 7]
   value: 14
   weight: 4
-  floors: [2, 3]
+  floors: [2, 3, 4, 5]
   flavor: Stolen from a nutcracker's belt. It wants its owner back.
 
 snow-globe-flail:
@@ -73,7 +73,7 @@ snow-globe-flail:
   mods: {stun: 5}
   value: 10
   weight: 5
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: A snow globe on a chain. Shake well before use.
 
 tinsel-whip:
@@ -83,7 +83,7 @@ tinsel-whip:
   damage: [2, 4]
   value: 6
   weight: 8
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   starter: true
   flavor: Sparkly, stingy, and long enough to catch two foes at once.
 
@@ -94,7 +94,7 @@ ribbon-lash:
   damage: [3, 4]
   value: 8
   weight: 6
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Curling ribbon, tightly wound and snapping with intent.
 
 garland-chain:
@@ -106,7 +106,7 @@ garland-chain:
   mods: {agility: 1}
   value: 14
   weight: 4
-  floors: [2, 3]
+  floors: [2, 3, 4, 5]
   flavor: A string of bulbs that still lights up on impact. Burns instead of slashing.
 
 peppermint-pole:
@@ -116,7 +116,7 @@ peppermint-pole:
   damage: [3, 5]
   value: 6
   weight: 8
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   starter: true
   flavor: Striped and sticky. Hits hardest before your foe knows it's in a fight.
 
@@ -127,7 +127,7 @@ knitting-needle-spear:
   damage: [3, 6]
   value: 9
   weight: 6
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Grandma's, and she wants it back by Sunday.
 
 icicle-pike:
@@ -138,7 +138,7 @@ icicle-pike:
   mods: {stun: 5}
   value: 16
   weight: 3
-  floors: [3]
+  floors: [3, 4, 5]
   flavor: Never melts. Hums with a cold that bites.
 
 elf-manual:
@@ -148,7 +148,7 @@ elf-manual:
   damage: [2, 5]
   value: 6
   weight: 8
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   starter: true
   flavor: Chapter 7, "Workplace Safety", has been torn out and replaced with curses. Uses Wits.
 
@@ -160,7 +160,7 @@ naughty-list:
   mods: {crit: 4}
   value: 14
   weight: 4
-  floors: [2, 3]
+  floors: [2, 3, 4, 5]
   flavor: Your name is on it. So is everyone's. Read it aloud and things wither.
 
 carol-book:
@@ -171,7 +171,7 @@ carol-book:
   mods: {heal: 2}
   value: 10
   weight: 5
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Every verse is a little bit wrong, in a way that hurts to hear.
 
 # --- off-hands ---------------------------------------------------------------
@@ -183,7 +183,7 @@ cookie-tin-lid:
   mods: {armor: 1}
   value: 6
   weight: 8
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: The cookies are long gone. The dents tell stories. Lets you Guard the party.
 
 wrapping-board:
@@ -194,7 +194,7 @@ wrapping-board:
   mods: {armor: 1, hp: 2}
   value: 7
   weight: 6
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: A plank of the wrapping station, still covered in tape. Lets you Guard the party.
 
 sled-runner-shield:
@@ -205,7 +205,7 @@ sled-runner-shield:
   mods: {armor: 2}
   value: 14
   weight: 4
-  floors: [2, 3]
+  floors: [2, 3, 4, 5]
   flavor: Bent from a crashed sleigh. Whoever crashed it didn't need it anymore.
 
 hollow-bulb-lantern:
@@ -215,7 +215,7 @@ hollow-bulb-lantern:
   mods: {wits: 1}
   value: 6
   weight: 7
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: A giant tree bulb with a candle inside. Traps can't hide from it.
 
 candle-stub-lantern:
@@ -225,7 +225,7 @@ candle-stub-lantern:
   mods: {wits: 1, hp: 2}
   value: 8
   weight: 5
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Barely a flame, but it keeps your fingers warm.
 
 eggnog-flask:
@@ -234,7 +234,7 @@ eggnog-flask:
   family: flask
   value: 6
   weight: 7
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Bottomless, somehow. Lets you Patch Up whoever's hurt worst.
 
 thermos-of-cocoa:
@@ -244,7 +244,7 @@ thermos-of-cocoa:
   mods: {heal: 2, hp: 2}
   value: 10
   weight: 5
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Still piping hot after all these years. Lets you Patch Up whoever's hurt worst.
 
 carolers-lantern:
@@ -255,7 +255,7 @@ carolers-lantern:
   aura: {wits: 2}
   value: 14
   weight: 2
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Its light carries a tune. Everyone in the party sees traps and locks more clearly.
 
 # --- armor -------------------------------------------------------------------
@@ -265,7 +265,7 @@ elf-apron:
   mods: {armor: 1}
   value: 4
   weight: 8
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Pockets full of tiny screws and one tiny, unexplained tooth.
 
 ugly-sweater:
@@ -274,7 +274,7 @@ ugly-sweater:
   mods: {armor: 3}
   value: 8
   weight: 7
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: "+3 armor, -10 dignity. Dignity does nothing. Wear it proudly."
 
 wool-long-johns:
@@ -283,7 +283,7 @@ wool-long-johns:
   mods: {armor: 1, hp: 3}
   value: 7
   weight: 6
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Itchy, warm, and with a trap door you'd rather not discuss.
 
 gift-wrap-armor:
@@ -292,7 +292,7 @@ gift-wrap-armor:
   mods: {armor: 2, dodge: 3}
   value: 8
   weight: 6
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Forty layers of paper and tape. Crinkles loudly. Surprisingly hard to hit.
 
 reindeer-hide-vest:
@@ -301,7 +301,7 @@ reindeer-hide-vest:
   mods: {armor: 3, agility: 1}
   value: 14
   weight: 4
-  floors: [2, 3]
+  floors: [2, 3, 4, 5]
   flavor: You'd rather not know which one. (It was Cupid.)
 
 nutcracker-breastplate:
@@ -310,7 +310,7 @@ nutcracker-breastplate:
   mods: {armor: 5, agility: -1}
   value: 20
   weight: 3
-  floors: [3]
+  floors: [3, 4, 5]
   flavor: Lacquered oak with gold trim. Heavy, loud, and very hard to dent.
 
 yule-log-cloak:
@@ -320,7 +320,7 @@ yule-log-cloak:
   aura: {armor: 1}
   value: 16
   weight: 2
-  floors: [2, 3]
+  floors: [2, 3, 4, 5]
   flavor: Smells of woodsmoke. Huddling near it toughens up the whole party.
 
 # --- trinkets ----------------------------------------------------------------
@@ -330,7 +330,7 @@ jingle-bell:
   mods: {agility: 2}
   value: 6
   weight: 7
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Every step jingles. Somehow, it makes you faster.
 
 lucky-wishbone:
@@ -339,7 +339,7 @@ lucky-wishbone:
   mods: {crit: 5}
   value: 8
   weight: 6
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: From last year's goose. You both made a wish. Yours came true.
 
 lump-of-coal:
@@ -348,7 +348,7 @@ lump-of-coal:
   mods: {might: 3}
   value: 2
   weight: 6
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: You were naughty. You were rewarded anyway. Squeeze it when you swing.
 
 snowflake-pin:
@@ -357,7 +357,7 @@ snowflake-pin:
   mods: {dodge: 4}
   value: 8
   weight: 6
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: No two are alike, and no one can quite pin you down.
 
 golden-ring:
@@ -366,7 +366,7 @@ golden-ring:
   mods: {coins: 15}
   value: 12
   weight: 4
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: One of five. Nobody knows where the other four went.
 
 elf-ear-cuff:
@@ -375,7 +375,7 @@ elf-ear-cuff:
   mods: {wits: 2}
   value: 6
   weight: 7
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Makes your ears a little pointier and your thoughts a little sharper.
 
 goose-feather:
@@ -384,7 +384,7 @@ goose-feather:
   mods: {stun: 8}
   value: 8
   weight: 5
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: From a Silly Goose. Foes sometimes freeze, expecting a honk.
 
 tiny-snow-globe:
@@ -393,7 +393,7 @@ tiny-snow-globe:
   mods: {bag: 2}
   value: 10
   weight: 4
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: There's a whole village inside, with room to store your things. Two more bag slots.
 
 candy-button:
@@ -402,7 +402,7 @@ candy-button:
   mods: {hp: 2}
   value: 4
   weight: 7
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Sewn on like a lucky charm. Do not eat. (You will eat it.)
 
 mistletoe-sprig:
@@ -411,7 +411,7 @@ mistletoe-sprig:
   mods: {heal: 3}
   value: 8
   weight: 5
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Hold it over a friend and they feel much better. Awkward, but effective.
 
 star-topper:
@@ -420,7 +420,7 @@ star-topper:
   aura: {damage: 1}
   value: 16
   weight: 2
-  floors: [2, 3]
+  floors: [2, 3, 4, 5]
   flavor: The star from the top of the great tree. Everyone in the party fights a little brighter.
 
 festive-banner:
@@ -429,7 +429,7 @@ festive-banner:
   aura: {crit: 4}
   value: 14
   weight: 2
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: A tattered pennant reading NOEL. Waving it gives the whole party +4% crit.
 
 sleigh-bell-collar:
@@ -438,7 +438,7 @@ sleigh-bell-collar:
   aura: {xp: 10}
   value: 14
   weight: 2
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Off a reindeer that went missing. The whole party learns faster (+10% XP).
 
 # --- consumables -------------------------------------------------------------
@@ -449,7 +449,7 @@ eggnog:
   amount: 6
   value: 3
   weight: 10
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Thick, sweet, and restoring. Heals you.
 
 peppermint-bark:
@@ -459,7 +459,7 @@ peppermint-bark:
   amount: 3
   value: 2
   weight: 8
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: A crunchy little pick-me-up. Heals a bit.
 
 hot-cocoa:
@@ -469,7 +469,7 @@ hot-cocoa:
   amount: 9
   value: 4
   weight: 7
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Marshmallows included. Warms you right through. Heals a lot.
 
 fruitcake:
@@ -479,7 +479,7 @@ fruitcake:
   amount: 6
   value: 3
   weight: 5
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Dense enough to bend light. Throw it at a monster for big damage.
 
 # --- uniques: one of a kind, with a power, never random drops ------------------
@@ -493,7 +493,7 @@ krampus-switch:
   power: flinch
   value: 30
   weight: 1
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Birch twigs that remember every naughty child. Your hits can make a foe flinch and lose its next blow, even a boss.
 
 befana-broom:
@@ -503,7 +503,7 @@ befana-broom:
   power: sure-hands
   value: 30
   weight: 1
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: The old witch sweeps every house she visits. Your disarms never set a trap off and go twice as fast.
 
 lamplighters-wick:
@@ -513,7 +513,7 @@ lamplighters-wick:
   power: reveal
   value: 30
   weight: 1
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: A wick that never burns down. When a room opens, you see what its monsters are weak to, and tell everyone.
 
 belsnickels-sack:
@@ -524,7 +524,7 @@ belsnickels-sack:
   mods: {bag: 3}
   value: 30
   weight: 1
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Patched fur, bottomless, and hard to take from you. Three more bag slots, and if you fall you keep half your bag.
 
 rolling-pin:
@@ -536,7 +536,7 @@ rolling-pin:
   power: crush-heal
   value: 30
   weight: 1
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: Flattened a thousand batches of dough and one burglar. Your crushing hits patch you up a little.
 
 north-star-shard:
@@ -546,5 +546,5 @@ north-star-shard:
   aura: {aim: 5}
   value: 30
   weight: 1
-  floors: [1, 2, 3]
+  floors: [1, 2, 3, 4, 5]
   flavor: A splinter of the star that guides the sleigh. Everyone in the party aims truer (+5% to hit).

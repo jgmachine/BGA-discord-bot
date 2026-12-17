@@ -25,8 +25,9 @@ logger = logging.getLogger("dungeon")
 NO_PINGS = discord.AllowedMentions.none()
 BUMP_COOLDOWN = 20        # seconds between moving the room board back to the bottom
 BURIED_REPOST = 10 * 60   # chat this long below the board brings it back down even if nothing changed
-LAYOUT_FORMAT = "scene6"  # the room board with one picture: the drawn fight, with emoji characters
-RUN_RESET = "2026-12-17-stop-motion"  # change to close the current run and start a fresh one, once
+LAYOUT_FORMAT = "scene7"  # the room board with one picture: the drawn fight, with emoji characters
+RUN_RESET = "2026-12-17-journey"  # change to close the current run and start a fresh one, once
+RUN_RESET_WHY = "the way down now runs through five regions, all the way to Krampus."
 DATA_VERSION = "mud2"     # bump to wipe the dungeon once (characters and expedition): mud2 is the combat overhaul
 STAT_BUTTONS = (("might", "💪"), ("agility", "🏃"), ("wits", "🧠"), ("vitality", "❤️"))
 
@@ -48,9 +49,13 @@ class DungeonCog(commands.Cog):
             logger.error(f"Dungeon content problems: {problems}")
         self.dungeon = Dungeon(self.content, SqliteStore(self.db))
         if self.db.get_state("run_reset") != RUN_RESET:
-            # The dungeon changed under the current run (new art): a fresh run, once.
+            # The dungeon changed under the current run (a new map): a fresh run, once.
             self.db.set_state("run_reset", RUN_RESET)  # first, so a crash can't repeat it
-            self.dungeon.restart_run(time.time(), "the whole workshop has been rebuilt, puppets and all.")
+            self.dungeon.restart_run(time.time(), RUN_RESET_WHY)
+            beaten = self.dungeon.exp.world.setdefault("bosses", [])
+            if "nutcracker-sentry" not in beaten:  # the server beat it back when it guarded floor 3
+                beaten.append("nutcracker-sentry")
+            self.dungeon._save()
             logger.info(f"🔄 Dungeon run restarted ({RUN_RESET})")
         self.lock = asyncio.Lock()
         self.message = None   # the room board
@@ -295,7 +300,7 @@ class DungeonCog(commands.Cog):
                 if d.exp is None or not d.exp.nodes:
                     view, files = None, []
                 else:
-                    view, files = render.map_view(d), [render.map_file(d)]
+                    view, files = render.map_view(d), [render.map_file(d), render.journey_file(d)]
             if view is None:
                 await interaction.response.send_message("There's no map yet.", ephemeral=True)
             else:

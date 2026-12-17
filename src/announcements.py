@@ -148,6 +148,26 @@ ANNOUNCEMENTS = [
             "🌱 Newcomers still get their rookie's luck on floors above their level.",
         ],
     },
+    {
+        "id": "2026-12-17-dungeon-journey",
+        "date": "2026-12-17",
+        "channel": "dungeon",
+        "title": "The Journey South: five regions, all the way to Krampus",
+        "lines": [
+            "🗺️ **The way down is now a journey through five regions:** 🧸 the Toy Workshop, 🍭 the Peppermint "
+            "Woods, 🍬 the Gumdrop Shallows, 🧊 the Frozen Caverns and, at the very bottom, 🔥 the Coal Pit.",
+            "👑 **Every region ends in its own boss:** the Nutcracker Sentry, the Candy Cane Colossus, the "
+            "Marshmallow Kraken, the Icebound Carousel, and Krampus himself. Beat Krampus to win the run.",
+            "👾 **Twelve new monsters and three new bosses** to meet along the way, from Sugarplum Sprites to "
+            "the Naughty List.",
+            "📖 **🗺️ Map now shows the whole journey** on a storybook map: the regions the server has reached, "
+            "a tick on every boss it has beaten, and ❔ where nobody has been yet.",
+            "🌍 **World level:** every time a run is won, the world level goes up for good. Monsters get "
+            "tougher and loot gets richer, so the journey keeps up as everyone gets stronger.",
+            "🔄 The run that was going on was closed so the new map could start. Everyone inside was carried "
+            "home with all their loot, and levels, gear and stashes are kept.",
+        ],
+    },
 ]
 
 

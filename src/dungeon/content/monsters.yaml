@@ -13,7 +13,7 @@
 wind-up-soldier:
   name: Wind-up Soldier
   emoji: "💂"
-  floors: [1, 2, 3]
+  floors: [1, 2]
   weight: 10
   hp: 12
   damage: [2, 4]
@@ -30,7 +30,7 @@ wind-up-soldier:
 gingerbread-grunt:
   name: Gingerbread Grunt
   emoji: "🍪"
-  floors: [1, 2, 3]
+  floors: [1, 2]
   weight: 9
   hp: 16
   damage: [2, 5]
@@ -47,7 +47,7 @@ gingerbread-grunt:
 clockwork-mice:
   name: Clockwork Mice
   emoji: "🐭"
-  floors: [1, 2, 3]
+  floors: [1]
   weight: 7
   hp: 10
   damage: [3, 5]
@@ -64,7 +64,7 @@ clockwork-mice:
 feral-teddy:
   name: Feral Teddy
   emoji: "🧸"
-  floors: [1, 2, 3]
+  floors: [1, 2]
   weight: 7
   hp: 20
   damage: [3, 5]
@@ -81,7 +81,7 @@ feral-teddy:
 paint-imp:
   name: Paint-Shop Imp
   emoji: "🎨"
-  floors: [1, 2, 3]
+  floors: [1]
   weight: 6
   hp: 14
   damage: [3, 6]
@@ -98,7 +98,7 @@ paint-imp:
 tinsel-serpent:
   name: Tinsel Serpent
   emoji: "🐍"
-  floors: [2, 3]
+  floors: [1, 2]
   weight: 6
   hp: 18
   damage: [3, 6]
@@ -132,7 +132,7 @@ rogue-rocking-horse:
 runaway-toy-train:
   name: Runaway Toy Train
   emoji: "🚂"
-  floors: [2, 3]
+  floors: [3, 4]
   weight: 4
   hp: 26
   damage: [5, 8]
@@ -149,7 +149,7 @@ runaway-toy-train:
 marionette-elf:
   name: Marionette Elf
   emoji: "🧝"
-  floors: [2, 3]
+  floors: [3, 4]
   weight: 4
   hp: 22
   damage: [4, 7]
@@ -166,7 +166,7 @@ marionette-elf:
 ginger-snapper:
   name: The Ginger Snapper
   emoji: "🥨"
-  floors: [2, 3]
+  floors: [3, 4]
   weight: 2
   hp: 36
   damage: [5, 8]
@@ -183,7 +183,7 @@ ginger-snapper:
 porcelain-doll:
   name: Porcelain Doll
   emoji: "🎎"
-  floors: [3]
+  floors: [4, 5]
   weight: 4
   hp: 20
   damage: [5, 9]
@@ -200,26 +200,288 @@ porcelain-doll:
 nutcracker-sentry:
   name: The Nutcracker Sentry
   emoji: "🥜"
-  floors: [3]
+  floors: [1]
   weight: 0
   boss: true
-  hp: 90
-  damage: [6, 10]
-  armor: 3
+  hp: 60
+  damage: [3, 6]
+  armor: 1
   material: wood
   evasion: 0
   inflicts: {daze: 30}
-  xp: 120
+  xp: 60
   verb: brings its great jaw down
   art: monsters/nutcracker-sentry
   flavor: Guardian of the way down. Pompous, splintered, and absolutely sure you shall not pass.
   intents: {single: 35, sweep: 10, windup: 25, shield: 20, summon: 10}
 
+# --- the Peppermint Woods (floor 2) -----------------------------------------------
+candy-cane-stalker:
+  name: Candy Cane Stalker
+  emoji: "🍭"
+  floors: [2]
+  weight: 8
+  hp: 18
+  damage: [3, 6]
+  armor: 1
+  material: peppermint
+  evasion: 10
+  inflicts: {bleed: 25}
+  xp: 16
+  verb: hooks you with a cane hand and yanks
+  art: monsters/candy-cane-stalker
+  flavor: All elbows and stripes. It waits between the trees, pretending to be one.
+  intents: {single: 50, sweep: 15, windup: 25, shield: 10}
+
+sugarplum-sprites:
+  name: Sugarplum Sprites
+  emoji: "🧚"
+  floors: [2]
+  weight: 7
+  hp: 12
+  damage: [2, 5]
+  armor: 0
+  material: sugar
+  evasion: 25
+  inflicts: {blind: 35}
+  xp: 14
+  verb: swarm and jab with sugar wands
+  art: monsters/sugarplum-sprites
+  flavor: They dance in your head, and then they dance in your eyes.
+  intents: {single: 35, sweep: 50, summon: 15}
+
+taffy-golem:
+  name: Taffy Golem
+  emoji: "🍬"
+  floors: [2, 3]
+  weight: 5
+  hp: 30
+  damage: [4, 7]
+  armor: 2
+  material: taffy
+  evasion: 0
+  inflicts: {tangle: 35}
+  xp: 22
+  verb: wraps you in a sticky pull
+  art: monsters/taffy-golem
+  flavor: Slow, sticky, and stretchier than you'd like. Its arms keep going.
+  intents: {single: 40, windup: 35, shield: 25}
+
+candy-cane-colossus:
+  name: The Candy Cane Colossus
+  emoji: "🎋"
+  floors: [2]
+  weight: 0
+  boss: true
+  hp: 75
+  damage: [4, 7]
+  armor: 2
+  material: peppermint
+  evasion: 0
+  inflicts: {daze: 30}
+  xp: 90
+  verb: swings a cane the size of a tree
+  art: bosses/candy-cane-colossus
+  flavor: Guardian of the Peppermint Woods, woven from a thousand canes. It creaks when it thinks.
+  intents: {single: 35, sweep: 25, windup: 25, shield: 15}
+
+# --- the Gumdrop Shallows (floor 3) ---------------------------------------------
+licorice-eel:
+  name: Licorice Eel
+  emoji: "🐍"
+  floors: [3]
+  weight: 7
+  hp: 20
+  damage: [4, 7]
+  armor: 1
+  material: licorice
+  evasion: 15
+  inflicts: {tangle: 30}
+  xp: 20
+  verb: lashes out of the gumdrops and snaps
+  art: monsters/licorice-eel
+  flavor: Glossy, black and very bendy. It surfaces where you least expect, which is everywhere.
+  intents: {single: 50, sweep: 25, windup: 25}
+
+gummy-buccaneer:
+  name: Gummy Buccaneer
+  emoji: "🏴‍☠️"
+  floors: [3]
+  weight: 7
+  hp: 22
+  damage: [4, 7]
+  armor: 1
+  material: gummy
+  evasion: 10
+  inflicts: {bleed: 30}
+  xp: 22
+  verb: slashes with a candy cutlass
+  art: monsters/gummy-buccaneer
+  flavor: A gummy bear with a hat, a grudge and a crew. Mostly the grudge.
+  intents: {single: 50, windup: 20, shield: 10, summon: 20}
+
+jellybean-crabs:
+  name: Jellybean Crabs
+  emoji: "🦀"
+  floors: [3, 4]
+  weight: 6
+  hp: 16
+  damage: [3, 6]
+  armor: 3
+  material: jellybean
+  evasion: 15
+  inflicts: {bleed: 25}
+  xp: 18
+  verb: pinch with rock-candy claws
+  art: monsters/jellybean-crabs
+  flavor: Every flavor, and every one of them pinches.
+  intents: {single: 35, sweep: 50, shield: 15}
+
+marshmallow-kraken:
+  name: The Marshmallow Kraken
+  emoji: "🐙"
+  floors: [3]
+  weight: 0
+  boss: true
+  hp: 85
+  damage: [5, 8]
+  armor: 1
+  material: marshmallow
+  evasion: 0
+  inflicts: {tangle: 35}
+  xp: 120
+  verb: wraps a toasted tentacle around you and squeezes
+  art: bosses/marshmallow-kraken
+  flavor: Guardian of the Gumdrop Shallows. Soft, squishy, and it has sunk every ship that ever tried.
+  intents: {single: 30, sweep: 35, windup: 20, summon: 15}
+
+# --- the Frozen Caverns (floor 4) -----------------------------------------------
+feral-reindeer:
+  name: Feral Reindeer
+  emoji: "🦌"
+  floors: [4]
+  weight: 7
+  hp: 26
+  damage: [5, 8]
+  armor: 1
+  material: fur
+  evasion: 10
+  inflicts: {daze: 30}
+  xp: 26
+  verb: charges with tangled antlers
+  art: monsters/feral-reindeer
+  flavor: It got left behind one Christmas Eve, and its antlers never stopped growing.
+  intents: {single: 35, sweep: 25, windup: 40}
+
+icicle-bats:
+  name: Icicle Bats
+  emoji: "🦇"
+  floors: [4, 5]
+  weight: 7
+  hp: 14
+  damage: [3, 6]
+  armor: 0
+  material: ice
+  evasion: 30
+  inflicts: {bleed: 30}
+  xp: 20
+  verb: dive and slash with icicle fangs
+  art: monsters/icicle-bats
+  flavor: They hang from the ceiling with all the other icicles. That's the problem.
+  intents: {single: 30, sweep: 55, summon: 15}
+
+frostbitten-caroler:
+  name: Frostbitten Caroler
+  emoji: "🥶"
+  floors: [4]
+  weight: 6
+  hp: 22
+  damage: [4, 7]
+  armor: 1
+  material: frost
+  evasion: 0
+  inflicts: {daze: 35}
+  xp: 22
+  verb: hits a note so cold it stings
+  art: monsters/frostbitten-caroler
+  flavor: Still singing the same verse it started years ago. Still off-key.
+  intents: {single: 40, sweep: 40, shield: 20}
+
+icebound-carousel:
+  name: The Icebound Carousel
+  emoji: "🎠"
+  floors: [4]
+  weight: 0
+  boss: true
+  hp: 90
+  damage: [5, 9]
+  armor: 3
+  material: frost
+  evasion: 0
+  inflicts: {daze: 30}
+  xp: 150
+  verb: spins up and sends a frozen horse galloping into you
+  art: bosses/icebound-carousel
+  flavor: Guardian of the Frozen Caverns. Round and round it goes, and where it stops, nobody wants to know.
+  intents: {single: 30, sweep: 30, windup: 30, summon: 10}
+
+# --- the Coal Pit (floor 5) -----------------------------------------------------
+coal-imps:
+  name: Coal Imps
+  emoji: "😈"
+  floors: [5]
+  weight: 7
+  hp: 16
+  damage: [4, 7]
+  armor: 1
+  material: coal
+  evasion: 20
+  inflicts: {blind: 30}
+  xp: 22
+  verb: hurl glowing coals
+  art: monsters/coal-imps
+  flavor: Somebody's stocking, come to collect.
+  intents: {single: 35, sweep: 50, summon: 15}
+
+switchling:
+  name: Switchling
+  emoji: "🌿"
+  floors: [5]
+  weight: 7
+  hp: 20
+  damage: [4, 8]
+  armor: 0
+  material: wood
+  evasion: 15
+  inflicts: {bleed: 35}
+  xp: 24
+  verb: whips with a dozen birch switches
+  art: monsters/switchling
+  flavor: A bundle of birch switches that got tired of waiting to be used.
+  intents: {single: 55, sweep: 20, windup: 25}
+
+naughty-list:
+  name: The Naughty List
+  emoji: "📜"
+  floors: [5]
+  weight: 5
+  hp: 24
+  damage: [5, 8]
+  armor: 0
+  material: paper
+  evasion: 5
+  inflicts: {daze: 30}
+  xp: 26
+  verb: reads your name aloud, and it hurts
+  art: monsters/naughty-list
+  flavor: It's been checked twice. You're on it.
+  intents: {single: 45, windup: 30, summon: 25}
+
 # --- elites: only in 💀 rooms (any monster there can also roll a twist) --------
 breathing-present:
   name: The Present That Breathes
   emoji: "🎀"
-  floors: [2, 3]
+  floors: [2, 3, 4, 5]
   weight: 0
   elite: true
   hp: 30
@@ -234,11 +496,11 @@ breathing-present:
   flavor: Perfectly wrapped, perfectly still, except for the breathing. Nobody remembers putting it there.
   intents: {single: 30, sweep: 20, windup: 30, shield: 20}
 
-# --- the other final boss ------------------------------------------------------
+# --- the final boss, at the bottom of the Coal Pit ------------------------------
 krampus:
   name: Krampus
   emoji: "👹"
-  floors: [3]
+  floors: [5]
   weight: 0
   boss: true
   hp: 100
@@ -247,7 +509,7 @@ krampus:
   material: fur
   evasion: 5
   inflicts: {bleed: 35}
-  xp: 140
+  xp: 200
   verb: lashes out with a bundle of birch switches
   art: bosses/krampus
   flavor: He keeps a list too. His is shorter, and he checks it more than twice.

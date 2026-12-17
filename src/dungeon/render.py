@@ -10,7 +10,9 @@ from .engine import characters as ch
 from .engine.content import ART_DIR
 from .engine.expedition import EFFECT_ICONS, EFFECT_WORDS, ROOM_KINDS
 
-ZONE_COLORS = {"toy-workshop": 0xB3261E}
+ZONE_COLORS = {"toy-workshop": 0xB3261E, "peppermint-woods": 0xE0457B, "gumdrop-shallows": 0x2BB3C0,
+               "frozen-caverns": 0x6FA8DC, "coal-pit": 0x8A2A0A}
+JOURNEY = "journey"   # the storybook map of the whole journey (journey.jpg)
 STATUS_TITLES = {
     "victory": "🏆 Run #{n} is victorious!",
     "failed": "🌑 Run #{n} failed: no lives left",
@@ -22,7 +24,7 @@ KIND_TEXT = {  # what each kind of room on the map holds, for the crossroads
     "treasure": "a chest: something for everyone inside, no fight. Usually",
     "hearth": "a warm fire: everyone heals and gets their ⚡ back, and the party gets a life back",
     "odd": "something strange to poke at. It might bless you, or not",
-    "boss": "the end of the run",
+    "boss": "the region's boss: beat it to go on",
     "hidden": "nobody knows until you walk in",
 }
 BETA = "🧪 beta · work in progress"
@@ -140,6 +142,29 @@ def map_file(d, name=MAP):
     return discord.File(io.BytesIO(mapdraw.draw_map(d)), filename=f"{name}.jpg")
 
 
+def journey_file(d):
+    return discord.File(io.BytesIO(mapdraw.draw_journey(d)), filename=f"{JOURNEY}.jpg")
+
+
+def journey_text(d):
+    """'🏅 Bosses beaten: …': the world's record, run to run."""
+    world = d.exp.world
+    beaten = world.get("bosses", [])
+    marks = []
+    for n, f in sorted(d.content.floors.items()):
+        boss = d.content.monsters.get(d.floor_boss(n)) if f.bosses else None
+        if boss is None:
+            continue
+        marks.append(f"{boss.emoji} {boss.name} ✔️" if boss.id in beaten else "❔ ???" if n > world.get("deepest", 1)
+                     else f"{boss.emoji} {boss.name}")
+    lines = ["🏅 **The journey so far:** " + " · ".join(marks)]
+    wins = world.get("wins", 0)
+    lines.append(f"🌍 **World level {d.world_level()}** · {wins} run{'s' if wins != 1 else ''} won · "
+                 f"deepest: floor {world.get('deepest', 1)} of {d.content.last_floor}"
+                 + ("" if wins else " · win a run to raise the world level"))
+    return "\n".join(lines)
+
+
 def room_files(d):
     files = []
     for key, art in gallery_art(d):
@@ -161,6 +186,8 @@ def run_line(d):
     """'🕯️ 4 of 6 lives · 🌑 Power cut': the party's lives and the run's twists."""
     exp = d.exp
     parts = [f"🕯️ **{exp.candle}** of {exp.candle_max} lives"]
+    if d.world_level():
+        parts.append(f"🌍 World level {d.world_level()}")
     for tid in exp.twists:
         tw = d.content.twists.get(tid)
         if tw:
@@ -201,10 +228,11 @@ def _room_layout(d, now, attached, party_lines, between_lines):
         where = f"{kind_emoji} {kind_label} · 💥 ambush · step {exp.room.number} of {total}"
     if crossroads:
         header = (f"## Floor {exp.room.floor} · 🚪 The way forks\n*Paths lead off into the dark. "
-                  f"Everyone gets a vote; the doors open on the hour.*\n-# Run #{exp.number} · {BETA}")
+                  f"Everyone gets a vote; the doors open on the hour.*\n"
+                  f"-# {d.zone_name()} · Run #{exp.number} · {BETA}")
     elif exp.active:
         header = (f"## {d.place()} · {room.name}\n*{room.flavor}*\n"
-                  f"-# {where} · Run #{exp.number} · {BETA}")
+                  f"-# {where} · {d.zone_name()} · Run #{exp.number} · {BETA}")
     else:
         header = (f"## {STATUS_TITLES[exp.status].format(n=exp.number)}\n"
                   f"-# Floor {exp.room.floor} · {room.name} · {BETA}")
@@ -506,8 +534,12 @@ def map_view(d):
     exp = d.exp
     view = discord.ui.LayoutView(timeout=None)
     box = discord.ui.Container(accent_colour=_zone_color(d))
-    box.add_item(discord.ui.TextDisplay(f"### 🗺️ Run #{exp.number} · floor {exp.room.floor}\n{run_line(d)}"))
+    box.add_item(discord.ui.TextDisplay(f"### 🗺️ Run #{exp.number} · floor {exp.room.floor}: "
+                                        f"{d.zone_name()}\n{run_line(d)}"))
     box.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://map.jpg")))
+    box.add_item(discord.ui.Separator())
+    box.add_item(discord.ui.TextDisplay("### 📖 The journey\n" + journey_text(d)))
+    box.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{JOURNEY}.jpg")))
     key = " · ".join(f"{e} {label}" for k, (e, label) in ROOM_KINDS.items())
     lines = [f"-# {key}",
              "-# 🔴 the way you came · ✔️ cleared · faded: out of reach · 🕯️ where the party is",
@@ -694,11 +726,12 @@ def run_record(d):
     head = STATUS_TITLES[exp.status].format(n=exp.number)
     hours = max(1, round((exp.ended_at - exp.started_at) / 3600))
     lines = [f"## {head}",
-             f"Reached **floor {exp.room.floor}**, {walked} room{'s' if walked != 1 else ''} along the map, "
+             f"Reached **floor {exp.room.floor}: {d.zone_name()}**, {walked} room{'s' if walked != 1 else ''} "
+             f"along the map, "
              f"in {exp.round_no} rounds (about {hours} hours)."]
     box.add_item(discord.ui.TextDisplay("\n".join(lines)))
     box.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://map.jpg")))
-    facts = [run_line(d)]
+    facts = [run_line(d), journey_text(d)]
     if exp.falls:
         falls = sorted(exp.falls.items(), key=lambda kv: -kv[1])
         facts.append("💀 Falls: " + ", ".join(f"{n} ×{k}" if k > 1 else n for n, k in falls[:10]))
