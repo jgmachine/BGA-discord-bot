@@ -475,3 +475,13 @@ monster blows ×0.8 (was ×0.6); a wound-up 💥 blow can't be dodged and lands 
 monster at half strength (no XP or ⚡); a room grows for late joiners only by what's
 left of it. Simulated over 10 days: falls about double, runs fail more often with few
 people around, and more rooms get cleared thanks to the idle swings.
+
+## Monsters match the party's level (Dec 17, 2026)
+
+Floors are tuned for levels 1, 3 and 5, but a fresh run sends seasoned players back to
+floor 1. Now, when the average level of the people in the fight is more than one above
+the floor's level, each level beyond that gives monsters +10% HP and +5% damage
+(traps and hazards too). It's set when a room is built and when someone joins (only
+what's left grows), and noted once in the log. Simulated: a level-5 party on a fresh
+run goes from much easier than a level-1 party (1.5 vs 2.8 failed runs in 10 days) to
+a little easier (2.3).

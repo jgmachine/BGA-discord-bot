@@ -74,6 +74,9 @@ VETERAN_GRACE = 2               # levels above a floor's level before rewards sh
 VETERAN_PENALTY = 0.2           # rewards shrink this much per level beyond the grace
 VETERAN_FLOOR = 0.25            # never below this share of normal rewards
 ROOKIE_DAMAGE, ROOKIE_HP = 1, 3  # per level a newcomer is below the floor's level (less one)
+LEVEL_GRACE = 1                 # the fight's average level can be this far above the floor's before monsters catch up
+LEVEL_HP = 0.10                 # beyond that, monsters have this much more HP per level…
+LEVEL_DAMAGE = 0.05             # …and they (and traps and hazards) hit this much harder per level
 LOG_KEEP = 6                    # round logs waiting to be posted, at most
 
 # --- runs (rogue-like) ---------------------------------------------------------
@@ -185,6 +188,7 @@ class Room:
     cleared: bool = False
     participants: dict = field(default_factory=dict)  # str(user_id) -> rounds fought here
     sized_for: int = 1       # the party size its problems were made for
+    over: float = 0.0        # how far above the floor's level the party it was made for was (see level_over)
     node: str = ""           # its place on the run's map ("" for a floor's entrance)
     kind: str = "fight"      # fight | elite | treasure | hearth | odd | boss | entrance
     ambush: bool = False     # a 🎁 treasure room whose chest turned out to be a setup
@@ -358,6 +362,18 @@ class Dungeon:
         if not self.inside(player.user_id):
             return 0
         return max(0, self.floor_level() - 1 - player.level)
+
+    def level_over(self):
+        """How many levels the people in the fight are, on average, above this floor's level,
+        beyond a level of grace. Monsters toughen to match, so a strong party still has a fight."""
+        levels = [p.level for p in self.members()]
+        if not levels:
+            return 0.0
+        return max(0.0, round(sum(levels) / len(levels) - self.floor_level() - LEVEL_GRACE, 1))
+
+    def level_push(self):
+        """Monsters' damage, for a party this far above the floor."""
+        return 1 + LEVEL_DAMAGE * self.level_over()
 
     def reward_factor(self, player):
         """Veterans on floors far below their level earn less XP and loot."""
@@ -726,7 +742,10 @@ class Dungeon:
         problems = []
         party = self._party_size(floor)
         crowd = party ** PARTY_EXPONENT
-        hp_scale = MONSTER_HP_SCALE * (1 + FLOOR_GROWTH * (floor - 1)) * crowd * self.twist("monster_hp", 1.0)
+        levels = [p.level for p in self.members()]
+        over = max(0.0, round(sum(levels) / len(levels) - f.level - LEVEL_GRACE, 1)) if levels else 0.0
+        hp_scale = (MONSTER_HP_SCALE * (1 + FLOOR_GROWTH * (floor - 1)) * crowd * self.twist("monster_hp", 1.0)
+                    * (1 + LEVEL_HP * over))
 
         def add_monster(mdef, twist="", hp=1.0):
             size = mdef.hp * hp_scale * hp * (1.5 if twist == "giant" else 1)
@@ -776,19 +795,27 @@ class Dungeon:
             for okind in _pick_distinct(rng, EXTRA_WEIGHTS, extras):
                 add_obstacle(okind)
         return Room(floor=floor, number=number, template=template, problems=problems, boss=kind == "boss",
-                    sized_for=party, node=node, kind=kind)
+                    sized_for=party, node=node, kind=kind, over=over)
 
     def _resize_room(self):
         """More people joined than the room was built for: what's left of it grows to match
         (only what's left: the damage already done stays done)."""
         room = self.exp.room
         party = self._party_size(room.floor)
+        grow = 1.0
         if party > room.sized_for:
-            grow = (party / room.sized_for) ** PARTY_EXPONENT
+            grow *= (party / room.sized_for) ** PARTY_EXPONENT
+            room.sized_for = party
+        over = self.level_over()
+        if over > room.over:  # someone strong joined: the monsters size them up
+            grow *= (1 + LEVEL_HP * over) / (1 + LEVEL_HP * room.over)
+            if room.over == 0 and any(not p.resolved for p in room.problems if p.kind == "monster"):
+                self._log("📈 The monsters size up the party and **toughen up to match** your levels.")
+            room.over = over
+        if grow > 1:
             for p in room.problems:
                 if not p.resolved:
                     p.size = max(1, p.done + round((p.size - p.done) * grow))
-            room.sized_for = party
 
     # --- moves -----------------------------------------------------------------
     def order_choices(self, player=None):
@@ -1700,7 +1727,7 @@ class Dungeon:
 
     def _trap_damage(self, trap, victim):
         lo, hi = self.content.obstacles[trap.ref].damage
-        dmg = self._floor_scale(self.rng.randint(lo, hi), 0.25) * MONSTER_DAMAGE_SCALE
+        dmg = self._floor_scale(self.rng.randint(lo, hi), 0.25) * MONSTER_DAMAGE_SCALE * self.level_push()
         if self.stats(victim)["offhand"] == "lantern":
             dmg /= 2
         dmg = max(1, round(dmg))
@@ -1764,7 +1791,8 @@ class Dungeon:
                 lo, hi = self.content.obstacles[hazard.ref].damage
                 hits = []
                 for p in party:
-                    dmg = max(1, round(self._floor_scale(self.rng.randint(lo, hi), 0.25) * MONSTER_DAMAGE_SCALE))
+                    dmg = max(1, round(self._floor_scale(self.rng.randint(lo, hi), 0.25) * MONSTER_DAMAGE_SCALE
+                                       * self.level_push()))
                     p.hp -= dmg
                     self._tally(p, "taken", dmg)
                     hits.append(f"**{p.name}** −{dmg}")
@@ -1791,7 +1819,7 @@ class Dungeon:
         mdef = self.rng.choices(pool, weights=[x.weight for x in pool])[0]
         crowd = max(1, room.sized_for) ** PARTY_EXPONENT
         size = (mdef.hp * MONSTER_HP_SCALE * (1 + FLOOR_GROWTH * (floor - 1)) * crowd
-                * self.twist("monster_hp", 1.0) * FIGHT_HP * BACKUP_HP)
+                * self.twist("monster_hp", 1.0) * FIGHT_HP * BACKUP_HP * (1 + LEVEL_HP * room.over))
         new = Problem(pid=max(p.pid for p in room.problems) + 1, kind="monster", ref=mdef.id, name=mdef.name,
                       emoji=mdef.emoji, size=max(1, round(size)))
         room.problems.append(new)
@@ -1834,7 +1862,8 @@ class Dungeon:
             self._log(f"{monster.emoji} {monster.name} {mdef.verb} at **{player.name}**, {how}")
             return
         dmg = (self._floor_scale(self.rng.randint(*mdef.damage), 0.25) * MONSTER_DAMAGE_SCALE
-               * self.twist("monster_damage", 1.0) * (1.3 if monster.twist == "giant" else 1) * scale)
+               * self.twist("monster_damage", 1.0) * (1.3 if monster.twist == "giant" else 1) * scale
+               * self.level_push())
         note = ""
         if guard is not None and guard.user_id in self.exp.members and (guard is player or not area):
             g = self.stats(guard)
