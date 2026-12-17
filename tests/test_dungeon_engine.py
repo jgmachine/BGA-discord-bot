@@ -1367,6 +1367,30 @@ def test_every_round_is_kept_in_the_history():
     assert d.exp.room.rounds == 3
 
 
+
+def test_a_run_can_be_restarted_and_everyone_inside_keeps_their_loot():
+    d, store = make(5)
+    add_player(d, 1)
+    sturdy(d)
+    move(d, 1)
+    next_round(d)
+    p = store.get_player(1)
+    loot = p.add_item(ch.roll_item(d.content, 1, random.Random(2), consumables=False))
+    loot.location = "bag"
+    p.run_coins = 40
+    store.save_player(p)
+    number = d.exp.number
+    known = dict(d.exp.known)
+    d.restart_run(1_800_000_000, "new art.")
+    p = store.get_player(1)
+    assert d.exp.number == number + 1 and d.exp.active and not d.exp.members
+    assert d.exp.room.rounds == 0 and d.exp.known == known
+    assert any(i.base == loot.base and i.location == "stash" for i in p.items), "the bag goes home safe"
+    assert p.run_coins == 0 and p.coins >= 40 and not p.in_expedition
+    assert any("closed early" in n for n in d.notices) and any("closed early" in n for n in p.news)
+    d.restart_run(1_800_000_100, "again.")  # with nobody inside, it just opens the next run
+    assert d.exp.number == number + 2
+
 if __name__ == "__main__":
     import inspect
     failures = 0
