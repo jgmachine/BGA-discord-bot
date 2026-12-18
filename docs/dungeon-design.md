@@ -515,6 +515,5 @@ the prompts).
   "?", a red tick on each boss beaten, the road walked this run in red, and the party's candle.
 - The Nutcracker was marked beaten at launch: the server beat it when it guarded the old floor 3.
 - `RUN_RESET` "2026-12-17-journey" closed run #2 so the five-region map could start.
-- Art: 48 new pictures and 81 of 90 new state pictures. The key hit its spend limit before nine states
-  (the Switchling's attacking/stunned/defeated, and all six of the Naughty List's); those show the
-  portrait until `tools/render_art.py` paints them (it renders only what's missing).
+- Art: 48 new pictures and all 90 new state pictures (the last nine were painted once the key's
+  spend limit was raised).

@@ -25,6 +25,7 @@ logger = logging.getLogger("dungeon")
 NO_PINGS = discord.AllowedMentions.none()
 BUMP_COOLDOWN = 20        # seconds between moving the room board back to the bottom
 BURIED_REPOST = 10 * 60   # chat this long below the board brings it back down even if nothing changed
+LOUD_EVERY = 55 * 60      # at most one post an hour notifies people (the round); every other post is silent
 LAYOUT_FORMAT = "scene7"  # the room board with one picture: the drawn fight, with emoji characters
 RUN_RESET = "2026-12-17-journey"  # change to close the current run and start a fresh one, once
 RUN_RESET_WHY = "the way down now runs through five regions, all the way to Krampus."
@@ -108,7 +109,16 @@ class DungeonCog(commands.Cog):
             logger.exception("Couldn't draw the round's scene; posting words instead")
             files = []
         await channel.send(view=render.round_log_view(self.dungeon, log, pictured=bool(files)),
-                           files=files, allowed_mentions=NO_PINGS)
+                           files=files, allowed_mentions=NO_PINGS, silent=not self.take_loud())
+
+    def take_loud(self):
+        """True (and it's spent) if a post may notify people: once an hour at most. Kept in the
+        database, so a restart can't make a second one."""
+        now = time.time()
+        if now - float(self.state("last_loud") or 0) < LOUD_EVERY:
+            return False
+        self.set_state("last_loud", str(int(now)))
+        return True
 
     @loop.before_loop
     async def _before_loop(self):
@@ -166,7 +176,7 @@ class DungeonCog(commands.Cog):
                 await self.message.delete()
             except discord.HTTPException:
                 pass
-        self.message = await channel.send(view=view, files=files, allowed_mentions=NO_PINGS)
+        self.message = await channel.send(view=view, files=files, allowed_mentions=NO_PINGS, silent=True)
         self.buried_at = 0.0
         self.set_state("message_id", str(self.message.id))
         self.set_state("message_serial", serial)
@@ -182,7 +192,7 @@ class DungeonCog(commands.Cog):
         self.set_state("opening_posted", self.state("opening_posted") or "superseded")
         view, files = render.beta_announcement(self.content)
         try:
-            await channel.send(view=view, files=files, allowed_mentions=NO_PINGS)
+            await channel.send(view=view, files=files, allowed_mentions=NO_PINGS, silent=True)
             logger.info("🛠️ Posted the dungeon beta announcement")
         except discord.HTTPException:
             logger.exception("Dungeon beta announcement failed (not retried)")
@@ -195,7 +205,7 @@ class DungeonCog(commands.Cog):
         self.set_state("combat_posted", str(int(time.time())))
         self.set_state("combat_reworded", "posted with the new wording")
         try:
-            await channel.send(view=render.combat_announcement(), allowed_mentions=NO_PINGS)
+            await channel.send(view=render.combat_announcement(), allowed_mentions=NO_PINGS, silent=True)
             logger.info("⚔️ Posted the dungeon combat overhaul announcement")
         except discord.HTTPException:
             logger.exception("Dungeon combat announcement failed (not retried)")
@@ -229,7 +239,7 @@ class DungeonCog(commands.Cog):
         try:
             async with self.lock:
                 view, files = render.runs_announcement(self.dungeon)
-            await channel.send(view=view, files=files, allowed_mentions=NO_PINGS)
+            await channel.send(view=view, files=files, allowed_mentions=NO_PINGS, silent=True)
             logger.info("🗺️ Posted the dungeon runs announcement")
         except discord.HTTPException:
             logger.exception("Dungeon runs announcement failed (not retried)")
@@ -251,14 +261,14 @@ class DungeonCog(commands.Cog):
             view = render.run_record(d)
             files = [render.map_file(d)]
         try:
-            await channel.send(view=view, files=files, allowed_mentions=NO_PINGS)
+            await channel.send(view=view, files=files, allowed_mentions=NO_PINGS, silent=True)
         except discord.HTTPException:
             logger.exception(f"Dungeon run record for run {exp.number} failed (not retried)")
 
     async def post_notices(self):
         channel = self.channel()
         while self.dungeon.notices and channel is not None:
-            await channel.send(self.dungeon.notices.pop(0), allowed_mentions=NO_PINGS)
+            await channel.send(self.dungeon.notices.pop(0), allowed_mentions=NO_PINGS, silent=True)
 
     # --- buttons -----------------------------------------------------------------
     @commands.Cog.listener()
