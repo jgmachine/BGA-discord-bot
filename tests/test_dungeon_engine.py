@@ -989,6 +989,9 @@ def test_a_regions_boss_opens_the_next_region_instead_of_ending_the_run():
         next_round(d)
     assert d.exp.active and d.exp.status == "active" and d.exp.room.floor == 3
     assert "candy-cane-colossus" in d.exp.world["bosses"] and d.exp.world["deepest"] == 3
+    last = [log for log in d.take_logs() if log.get("scene")][-1]["scene"]
+    assert last["people"] and not any(p["fell"] for p in last["people"]), \
+        "going home at a floor's end isn't falling"
     assert any("first time ever" in n for n in d.notices)
     assert d.zone_name() == "The Gumdrop Shallows"
 
