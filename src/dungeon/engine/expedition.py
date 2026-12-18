@@ -310,6 +310,7 @@ class Dungeon:
         self._fresh = set()  # during a round: (user id, effect) put on someone this round
         self._dealt = {}    # during a round: (user id, problem id) -> damage or progress, for the scene
         self._moves = {}    # during a round: monster id -> what it did (attacking, winding, ...)
+        self._fell = set()  # during a round: user ids who fell in it
 
     # --- helpers -------------------------------------------------------------
     def _save(self):
@@ -1183,7 +1184,7 @@ class Dungeon:
         attackers = {}
         guard = None
         acted = []
-        self._dealt, self._moves = {}, {}
+        self._dealt, self._moves, self._fell = {}, {}, set()
         try:
             for player in list(self._party.values()):
                 if player.user_id not in exp.members:
@@ -1327,7 +1328,7 @@ class Dungeon:
             cap = self.stats(now_p)["max_hp"] if now_p else p["max_hp"]  # a level-up mid-round raises it
             people.append({"id": uid, "name": p["name"], "hp": max(0, min(hp, cap)), "max_hp": cap,
                            "was": hp_before.get(uid, hp), "move": order or "idle",
-                           "dealt": dealt, "fell": uid not in exp.members,
+                           "dealt": dealt, "fell": uid in self._fell,
                            "stamina": now_p.stamina if now_p else 0,
                            "look": dict(now_p.look) if now_p else {}})
         return {"title": title, "room": room.template, "art": self.content.rooms[room.template].art,
@@ -2004,6 +2005,7 @@ class Dungeon:
         exp.falls[player.name] = exp.falls.get(player.name, 0) + 1
         exp.candle = max(0, exp.candle - 1)
         exp.members.remove(player.user_id)
+        self._fell.add(player.user_id)
         detail = f" (lost {lost} item{'s' if lost != 1 else ''} and {coins} coins)" if lost or coins else ""
         self._log(f"💀 **{player.name}** falls and is dragged to the infirmary{detail}. "
                   f"🕯️ **{exp.candle}** li{'ves' if exp.candle != 1 else 'fe'} left.")

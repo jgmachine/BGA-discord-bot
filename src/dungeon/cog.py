@@ -160,8 +160,13 @@ class DungeonCog(commands.Cog):
         if not fresh:
             async with self.lock:
                 attached = {a.filename.rsplit(".", 1)[0] for a in self.message.attachments}
-                view = render.room_layout(d, now, attached)
-                d.dirty = False
+                # an edit can only show pictures the message already carries: if the board now
+                # needs another one (the map at a fork, say), post it afresh instead
+                fresh = not {key for key, _ in render.gallery_art(d)} <= attached
+                if not fresh:
+                    view = render.room_layout(d, now, attached)
+                    d.dirty = False
+        if not fresh:
             try:  # name the pictures it carries, so Discord keeps showing them after the edit
                 await self.message.edit(view=view, attachments=list(self.message.attachments))
                 return
