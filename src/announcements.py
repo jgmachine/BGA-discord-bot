@@ -168,6 +168,24 @@ ANNOUNCEMENTS = [
             "home with all their loot, and levels, gear and stashes are kept.",
         ],
     },
+    {
+        "id": "2026-12-19-dungeon-moves-carry",
+        "date": "2026-12-19",
+        "channel": "dungeon",
+        "title": "Your move keeps going, and the monsters hit back harder",
+        "lines": [
+            "🔁 **Your move now repeats every round** until you change it or the room is done, so the party "
+            "keeps fighting at full strength overnight. Picking a move each hour still earns the round's XP.",
+            "🤲 **Nobody stands around anymore:** with no monsters left, anyone without a move gets to work "
+            "on the trap, hazard or odd find.",
+            "💥 **Monsters strike more often, and armor only takes off up to half a blow**, so ordinary hits "
+            "matter again. Guard and bandage each other.",
+            "🛡️ **A resisted weapon still does something** (no more glancing off for nothing), and your panel "
+            "warns you when a monster resists your weapon, so you can swap to the spare in your bag.",
+            "🎖️ **Veterans keep full coins and loot** in fights where the monsters have toughened to match. "
+            "XP still shrinks on floors far below your level.",
+        ],
+    },
 ]
 
 

@@ -517,3 +517,32 @@ the prompts).
 - `RUN_RESET` "2026-12-17-journey" closed run #2 so the five-region map could start.
 - Art: 48 new pictures and all 90 new state pictures (the last nine were painted once the key's
   spend limit was raised).
+
+## Moves carry over, and fights bite (Dec 19, 2026)
+
+Three days of run #5 (`dungeon-history-3d.jsonl`, 67 rounds) showed half the hourly moves going
+unpicked, so fights crawled (the Candy Cane Colossus took 13 rounds), idle players stood beside traps
+and odd finds doing nothing (one sat alone in a room for six hours), monsters landed fewer than one
+blow a round (mostly 0–2 damage, one fall in 52 rounds), slashing weapons did 0–1 against the
+peppermint Colossus, and the level-8 party saw "veteran: reduced rewards" in 25 rooms.
+
+- **A move repeats every round** until you change it, the room is done, or you fall (`exp.orders`
+  is no longer cleared each round). A move whose target is gone becomes "fight wherever needed", as
+  before. Handing over a drink is a one-off. The small per-round XP (`ACT_XP`) only goes to people
+  who picked or re-picked a move that hour (`exp.picked`), so showing up still pays.
+- **Someone who never picked a move in a room** still swings half-heartedly at monsters, and with no
+  monsters left they now lend a hand with the hazard, trap, odd find or lock (`Dungeon._chore`).
+- **Armor never takes more than half a blow** (`ARMOR_MAX` 0.5), yours or a monster's. Ordinary
+  blows on well-armored players now hurt, and a resisted hit into a thick shell still does about a
+  quarter instead of glancing off for nothing.
+- **Monsters strike more often:** once a round per 3 people in the fight (`STRIKES_PER` 4 → 3).
+- **Your panel warns you** when a monster in the room is known to resist your weapon, and says
+  whether you have another kind of weapon in your bag to swap to (`Dungeon.resisted_by`).
+- **The veteran cut no longer applies to coins and loot** for the levels monsters have already
+  toughened to match (`level_over`). XP keeps the old cut: without it, simulated players levelled
+  about twice as fast and hit level 20 within ten days. The note now reads "veteran: less XP" when
+  only XP is cut.
+- Simulated ten days against the code before this change (`balance8.py`, levels 3 and 8, 4–6
+  players): runs reach deeper (6 players at level 8: 0 wins → 1.4 wins per ten days; 4 players
+  0 → 0.2), levels grow a little faster (level 8 → 12–16 instead of 10–13), and simulated falls
+  drop, because carried-over guards and bandages keep people up and fights end sooner.

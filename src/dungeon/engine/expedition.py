@@ -54,7 +54,8 @@ MONSTER_DAMAGE_SCALE = 0.8      # monsters' blows (0.6 until Dec 17, 2026: nobod
 MONSTER_ARMOR = 0.5             # each point of a monster's armor takes this off every hit
 FLOOR_GROWTH = 0.12             # monsters' HP grows this much per region along the journey (five of them)
 PARTY_EXPONENT = 0.8            # a room grows with (the party it's built for) ** this: more people always helps
-STRIKES_PER = 4                 # each monster strikes once a round per this many people in the fight
+STRIKES_PER = 3                 # each monster strikes once a round per this many people in the fight (4 until Dec 19)
+ARMOR_MAX = 0.5                 # armor (yours or a monster's) never takes more than this share off a blow
 MONSTER_ACCURACY = 80           # % a monster hits someone who can't dodge
 HIT_RANGE = (20, 95)            # chance to hit never goes outside this
 WEAK, RESIST = 2.0, 0.5         # damage against a weakness, and against a resistance
@@ -92,7 +93,7 @@ HEARTH_HEAL, HEARTH_RELIGHT = 0.6, 1  # a 🔥 hearth heals this share of max HP
 SWEEP_DAMAGE = 0.6              # a 🌊 sweep hits everyone, each for up to this share of a normal blow…
 SWEEP_TOTAL = 1.5               # …and all together for about this many blows' worth (big parties share it)
 CHARGE_DAMAGE = 3.0             # a 💥 wound-up blow lands this many times as hard, and can't be dodged
-IDLE_SWING = 0.5                # someone who didn't pick a move still swings, this hard, at a monster
+IDLE_SWING = 0.5                # someone who never picked a move in this room still swings, this hard, at a monster
 SHIELD_TAKEN = 0.5              # a monster curled up 🛡️ takes this share of every hit (Impale ignores it)
 MAX_MONSTERS = 4                # 📯 calls for backup stop once a room holds this many monsters
 MAX_CALLS = 1                   # …and each monster calls at most this many times
@@ -210,7 +211,7 @@ class Expedition:
     last_activity_at: float = 0.0
     serial: int = 1          # bumps every new room
     members: list = field(default_factory=list)      # user ids in the fight, in join order
-    orders: dict = field(default_factory=dict)       # str(user_id) -> move for the next round only
+    orders: dict = field(default_factory=dict)       # str(user_id) -> move; it repeats until changed or the room's done
     round_no: int = 0
     next_round_at: float = 0.0
     between: list = field(default_factory=list)      # what happened since the last round
@@ -219,6 +220,7 @@ class Expedition:
     next_at: float = 0.0     # when the next expedition opens, once this one has ended
     recent_rooms: list = field(default_factory=list)
     last_seen: dict = field(default_factory=dict)    # str(user_id) -> last time they picked a move
+    picked: list = field(default_factory=list)       # user ids who picked (or re-picked) a move since the last round
     known: dict = field(default_factory=dict)        # material -> {damage type: "weak" | "resist"}, found out
     # the run's map and state
     nodes: dict = field(default_factory=dict)        # node id -> {floor, layer, slot, kind, links, state, hidden}
@@ -401,10 +403,17 @@ class Dungeon:
         floor = floor or self.exp.room.floor
         return self.content.zones[self.content.floors[floor].zone]["name"]
 
-    def reward_factor(self, player):
-        """Veterans on floors far below their level earn less XP and loot."""
-        over = player.level - self.floor_level() - VETERAN_GRACE
+    def reward_factor(self, player, xp=False):
+        """Veterans on floors far below their level earn less. Coins and loot don't count the
+        levels the monsters have already toughened to match (level_over): that's a fair fight
+        again. XP does, or levels would run away (until Dec 19, 2026 both counted them)."""
+        over = player.level - self.floor_level() - VETERAN_GRACE - (0 if xp else self.level_over())
         return 1.0 if over <= 0 else max(VETERAN_FLOOR, 1 - VETERAN_PENALTY * over)
+
+    def veteran_note(self, player):
+        if self.reward_factor(player) < 1:
+            return " (veteran: reduced rewards)"
+        return " (veteran: less XP)" if self.reward_factor(player, xp=True) < 1 else ""
 
     def need(self, problem):
         return max(1, problem.size)
@@ -453,6 +462,20 @@ class Dungeon:
         """Like verdict(), but only once somebody has found it out."""
         mat = self.material(problem)
         return self.exp.known.get(mat.id, {}).get(dtype) if mat else None
+
+    def resisted_by(self, player):
+        """Open monsters known to resist this player's weapon, and whether their bag holds
+        a weapon of another damage type to swap to."""
+        dtype = self.stats(player)["dtype"]
+        foes = [m for m in self.open_problems("monster") if self.known_verdict(m, dtype) == "resist"]
+        if not foes:
+            return [], False
+        spare = False
+        for item in player.bag():
+            base = self.content.items[item.base]
+            if base.slot == "weapon" and (base.dtype or ch.FAMILY_TYPE.get(base.family)) != dtype:
+                spare = True
+        return foes, spare
 
     def hit_chance(self, player, s, problem):
         mdef = self.content.monsters[problem.ref]
@@ -733,8 +756,7 @@ class Dungeon:
                                                      consumables=False), source=None)
             if item:
                 got += f", {ch.item_label(self.content, item)}"
-            if self.reward_factor(p) < 1:
-                got += " (veteran: reduced rewards)"
+            got += self.veteran_note(p)
             lines.append(f"**{p.name}** {got}")
             ch.add_news(p, f"🎁 You opened a chest in {self.room_def().name}: {got}.")
             self._save_player(p)
@@ -1007,6 +1029,8 @@ class Dungeon:
                 return result
         exp.orders[str(user_id)] = order
         exp.last_seen[str(user_id)] = now
+        if user_id not in exp.picked:
+            exp.picked.append(user_id)
         exp.last_activity_at = now
         self.store.save_player(player)
         self._save()
@@ -1154,7 +1178,7 @@ class Dungeon:
             exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": exp.room.floor,
                                      "run": exp.number, "round_no": exp.round_no}])[-LOG_KEEP:]
             self._record("crossroads", fork_room, title, before, now)
-            exp.orders = {}
+            exp.orders, exp.picked = {}, []
         finally:
             for p in self._party.values():
                 self.store.save_player(p)
@@ -1197,7 +1221,19 @@ class Dungeon:
                 if verb is None:
                     monsters = self.open_problems("monster")
                     if not monsters:
-                        self._log(f"💤 **{player.name}** stands around, waiting for orders.")
+                        verb, target = self._chore()
+                        if verb is None:
+                            self._log(f"💤 **{player.name}** stands around, waiting for orders.")
+                            continue
+                        # no move picked and nothing to fight: they lend a hand with what's left
+                        self._log(f"💤 **{player.name}** didn't pick a move, so they lend a hand:")
+                        getattr(self, f"_do_{verb}")(player, target)
+                        gained = target.done - progress.get(target.pid, 0)
+                        if gained > 0:
+                            key = (player.user_id, target.pid)
+                            self._dealt[key] = self._dealt.get(key, 0) + gained
+                        if not self.open_problems_required():
+                            break
                         continue
                     # no move picked: a half-hearted swing at something (no XP or ⚡ for it)
                     target = self.rng.choice(monsters)
@@ -1249,7 +1285,8 @@ class Dungeon:
                 self._fail(now)
             xp = round(ACT_XP * (1 + 0.3 * (room.floor - 1)))
             for player in acted:
-                self._grant_xp(player, xp)
+                if player.user_id in exp.picked:  # a carried-over move fights as hard, but showing up earns the XP
+                    self._grant_xp(player, xp)
                 if player.user_id in exp.members:
                     player.stamina = min(ch.STAMINA_MAX, player.stamina + 1)
             if exp.active and not room.cleared and not self.open_problems_required():
@@ -1260,7 +1297,13 @@ class Dungeon:
             exp.logs = (exp.logs + [{"title": title, "lines": self._lines, "floor": room.floor,
                                      "run": exp.number, "round_no": exp.round_no, "scene": scene}])[-LOG_KEEP:]
             self._record("room", room, title, before, now)
-            exp.orders = {}  # a move counts for one round
+            exp.picked = []
+            if exp.phase != "room" or exp.room is not room or room.cleared:
+                exp.orders = {}  # a new room, or a fork: everyone picks afresh
+            else:  # a move repeats every round until you change it (and moves on once its target's gone);
+                # handing over a drink is a one-off
+                exp.orders = {k: v for k, v in exp.orders.items()
+                              if k.isdigit() and int(k) in exp.members and not v.startswith("give:")}
         finally:
             for p in self._party.values():
                 self.store.save_player(p)
@@ -1395,7 +1438,7 @@ class Dungeon:
     def _grant_xp(self, player, amount):
         """XP (with gear bonuses and the veteran cut); level-ups are announced in the log."""
         s = self.stats(player)
-        amount = max(1, round(amount * (1 + s["xp"] / 100) * self.reward_factor(player) * self.twist("xp", 1.0)
+        amount = max(1, round(amount * (1 + s["xp"] / 100) * self.reward_factor(player, xp=True) * self.twist("xp", 1.0)
                               * self.world_loot()))
         before = s["max_hp"]
         levels = ch.grant_xp(player, amount)
@@ -1437,6 +1480,10 @@ class Dungeon:
         monsters = self.open_problems("monster")
         if monsters:  # gang up on whatever's closest to falling
             return "attack", min(monsters, key=lambda m: self.need(m) - m.done)
+        return self._chore()
+
+    def _chore(self):
+        """With nothing left to fight: the most pressing trap, hazard, odd find or lock."""
         for kind, v in (("hazard", "wrangle"), ("trap", "disarm"), ("odd", "investigate"), ("lock", "pick")):
             found = self.open_problems(kind)
             if found:
@@ -1480,7 +1527,8 @@ class Dungeon:
                 crit = True
             if s["family"] == "spear" and target.done == 0 and thrown is None:
                 dmg *= 1.3
-            dmg = round(dmg * mult - armor)
+            dmg *= mult
+            dmg = round(dmg - min(armor, dmg * ARMOR_MAX))
             if dmg <= 0:
                 glanced += 1
                 continue
@@ -1914,7 +1962,7 @@ class Dungeon:
                 self._tally(guard, "taken", taken)
                 dmg -= soak
                 note = f" *({guard.name}'s shield takes {round(soak)})*"
-        dmg = max(1, round(dmg - s["armor"] * 0.5))
+        dmg = max(1, round(dmg - min(s["armor"] * 0.5, dmg * ARMOR_MAX)))
         player.hp -= dmg
         self._tally(player, "taken", dmg)
         cap = self.stats(player)["max_hp"]
@@ -2158,8 +2206,7 @@ class Dungeon:
             hat = self._find_hat(p, room, now)
             if hat:
                 got += f", {ch.HATS[hat]}"
-            if factor < 1:
-                got += " (veteran: reduced rewards)"
+            got += self.veteran_note(p)
             lines.append(f"**{p.name}** {got}")
             ch.add_news(p, f"✨ {self.room_def().name} was cleared. Your share: {got}.")
             self._save_player(p)

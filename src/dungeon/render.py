@@ -458,13 +458,22 @@ def orders_panel(d, player, message, now):
                              "blind": ": your aim is worse. A bandage wipes it off.",
                              "tangle": ": worse aim and no dodging next round."}[e])
         if order:
-            status.append(f"✅ **Your move:** {d.order_label(order, player)}. You can still change it.")
+            again = "" if order.startswith(("go:", "give:")) else " It repeats every round until you change it."
+            status.append(f"✅ **Your move:** {d.order_label(order, player)}.{again}")
         elif exp.phase == "crossroads":
             status.append("🚪 **The way forks.** Vote for a path below (or bandage someone). The doors open "
                           "on the hour.")
         else:
-            status.append("⚠️ **No move picked yet.** If you don't pick one, you'll just stand there, "
-                          "and monsters can still hit you.")
+            status.append("⚠️ **No move picked yet.** Until you pick one you'll only swing half-heartedly, "
+                          "and monsters can still hit you. Once picked, your move repeats every round.")
+        resisted, spare = d.resisted_by(player) if exp.phase == "room" else ([], False)
+        if resisted:
+            names = ", ".join(f"{m.emoji} {m.name}" for m in resisted)
+            status.append(f"⚠️ {names} resist{'s' if len(resisted) == 1 else ''} your {icon} {word}: your hits "
+                          "do half or less. " + ("Swap to the other weapon in your bag on the 🎒 Character sheet, "
+                                               "or go after something else." if spare else
+                                               "Go after something else, or guard and bandage. Next time, "
+                                               "carry a spare weapon of another kind in your bag."))
         sp = d.special(player)
         status.append(f"{sp['emoji']} **{sp['name']}** ({sp['cost']}⚡): {sp['text']} "
                       f"*You get +1⚡ each round you act.*")
@@ -627,7 +636,7 @@ def beta_announcement(content):
     box.add_item(discord.ui.TextDisplay(
         "⏳ **One round an hour, on the hour.** The room board shows the countdown and who's ready.\n"
         "🎯 **Pick one move each round.** Press **Pick your move**: attack a monster, disarm a trap, guard "
-        "the party, bandage a teammate or hand them your eggnog. A move counts for the next round only.\n"
+        "the party, bandage a teammate or hand them your eggnog. Your move repeats every round until you change it.\n"
         "🔒 **Once you join a floor, you're in until it's done.** Miss a round and your character just "
         "stands there, and monsters can still hit you. Look after each other.\n"
         "🏁 **Clear the floor** and everyone in it is carried back to town with their loot. Fall, and you "

@@ -1,4 +1,5 @@
 """Offline tests for the dungeon engine. Run: python tests/test_dungeon_engine.py"""
+import dataclasses
 import json
 import random
 import sys
@@ -169,22 +170,104 @@ def test_clicking_more_does_nothing_until_the_round():
     assert sum(p.done for p in d.exp.room.problems) > 0
 
 
-def test_a_move_counts_for_one_round_then_you_swing_half_heartedly():
+def test_a_move_repeats_every_round_until_the_room_is_done():
     d, store = make(2)
     add_player(d, 1)
     sturdy(d)
     harmless(d)
     sure_hits(d)
     move(d, 1)
+    order = d.order_of(1)
     next_round(d)
-    assert d.order_of(1) is None, "moves are cleared after the round"
+    assert d.order_of(1) == order, "a move carries over to the next round"
     done = sum(m.done for m in d.open_problems("monster"))
     xp = store.get_player(1).xp
     next_round(d)
-    assert sum(m.done for m in d.open_problems("monster")) > done, "no move: you still swing"
+    assert sum(m.done for m in d.open_problems("monster")) > done
+    assert not any("half-heartedly" in line for line in lines_of(d)), "a carried move is a full one"
+    assert store.get_player(1).xp == xp, "but the XP for acting is for showing up and picking"
+    move(d, 1)
+    next_round(d)
+    assert store.get_player(1).xp > xp
+    # someone who never picked a move in this room only swings half-heartedly, for no XP
+    d.exp.orders.clear()
+    xp = store.get_player(1).xp
+    next_round(d)
     assert any("swings half-heartedly" in line for line in lines_of(d))
-    assert store.get_player(1).xp == xp, "but there's no XP for it"
+    assert store.get_player(1).xp == xp
     assert 1 in d.exp.members, "still in: you're in until the floor is done"
+    # once the room's done, everyone picks afresh
+    last = only_monster(d, monster(d).ref, size=1)
+    move(d, 1, f"attack:{last.pid}")
+    serial = d.exp.serial
+    next_round(d)
+    assert d.exp.serial != serial or d.exp.phase == "crossroads"
+    assert d.order_of(1) is None
+
+
+def test_handing_over_a_drink_is_a_one_off():
+    d, store = make(2)
+    add_player(d, 1)
+    p2 = add_player(d, 2)
+    for _ in range(2):
+        p2.add_item(ch.Item(id=0, base="eggnog", location="bag"))
+    store.save_player(p2)
+    sturdy(d)
+    harmless(d)
+    move(d, 1)
+    move(d, 2)
+    set_hp(store, 1, 1)
+    move(d, 2, "give:1")
+    next_round(d)
+    assert d.order_of(2) is None, "a drink is handed over once, not every round"
+    assert d.order_of(1) is not None
+
+
+def test_with_nothing_to_fight_idle_people_lend_a_hand():
+    d, store = make(3)
+    add_player(d, 1)
+    move(d, 1)
+    harmless(d)
+    for p in d.exp.room.problems:
+        p.resolved = True
+    d.exp.room.problems.append(ex.Problem(pid=99, kind="hazard", ref="jack-in-the-box", name="Jack-in-the-Box",
+                                          emoji="🎁", size=10_000, timer=9))
+    d.exp.orders.clear()  # as if they'd never picked
+    next_round(d)
+    assert d.problem(99).done > 0, "they wrangle the hazard instead of standing around"
+    assert any("lend a hand" in line for line in lines_of(d))
+
+
+def test_veterans_keep_full_rewards_where_monsters_toughen_to_match():
+    d, store = make()
+    vet = add_player(d, 1, level=8)
+    sturdy(d)
+    move(d, 1)
+    assert d.level_over() > 0, "the monsters have toughened to match"
+    assert d.reward_factor(store.get_player(1)) == 1.0, "full coins and loot"
+    assert d.reward_factor(store.get_player(1), xp=True) < 1, "XP still shrinks, so levels don't run away"
+    assert d.veteran_note(store.get_player(1)) == " (veteran: less XP)"
+    # but a lone veteran among rookies, far above the fight's average, still earns less
+    for uid in range(2, 6):
+        add_player(d, uid)
+        move(d, uid)
+    assert d.reward_factor(store.get_player(1)) < 1
+    assert vet
+
+
+def test_armor_never_takes_more_than_half_a_blow():
+    d, store = make(5)
+    sure_hits(d)
+    add_player(d, 1, "candy-cane-shiv")
+    soldier = only_monster(d, "wind-up-soldier")  # resists the shiv's slash
+    old = d.content.monsters["wind-up-soldier"]
+    d.content.monsters["wind-up-soldier"] = dataclasses.replace(old, armor=99)
+    try:
+        move(d, 1, f"attack:{soldier.pid}")
+        next_round(d)
+    finally:
+        d.content.monsters["wind-up-soldier"] = old
+    assert soldier.done > 0, "a resisted hit into thick armor still does something"
 
 
 def test_idle_people_still_get_hit():
@@ -1396,7 +1479,8 @@ def test_every_round_is_kept_in_the_history():
     move(d, 1)
     move(d, 2, "guard")
     next_round(d)
-    next_round(d)  # nobody picked: they swing half-heartedly
+    d.exp.orders.clear()  # as if nobody had picked: they swing half-heartedly
+    next_round(d)
     h = store.history
     assert len(h) == 2 and [e["room_round"] for e in h] == [1, 2], h
     first = h[0]
