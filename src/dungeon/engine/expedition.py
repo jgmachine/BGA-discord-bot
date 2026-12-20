@@ -504,6 +504,7 @@ class Dungeon:
 
     def _tally(self, player, key, amount):
         player.tally[key] = player.tally.get(key, 0) + amount
+        player.career[key] = player.career.get(key, 0) + amount
 
     def recovering(self, player, now):
         """When a player who fell can go back in (0 if they can now)."""
@@ -1432,7 +1433,7 @@ class Dungeon:
                 hp = max(0, min(p.hp, cap))
                 people.append({"id": uid, "name": p.name, "hp": hp, "max_hp": cap, "was": hp,
                                "move": "hp", "dealt": {}, "fell": False, "stamina": p.stamina,
-                               "look": dict(p.look)})
+                               "look": dict(p.look), "outfit": ch.outfit(self.content, p)})
         return {"title": f"{self.place(room)} · {self.room_def().name} · Round {room.rounds + 1} next",
                 "room": room.template, "art": self.room_def().art, "lives": [exp.candle, exp.candle_max],
                 "foes": self._scene_foes(room, {f.pid for f in room.problems if f.resolved}),
@@ -1738,6 +1739,7 @@ class Dungeon:
             by = f" by **{player.name}**" if player else ""
             self._log(f"💥 {problem.emoji} **{problem.name}** is destroyed{by}!")
             if player:
+                self._tally(player, "finishes", 1)
                 ch.add_news(player, f"💥 You destroyed {the(problem)}.")
 
     def _most_hurt(self):
@@ -1748,11 +1750,14 @@ class Dungeon:
                 hurt.append((p.hp / cap, p))
         return min(hurt, key=lambda t: t[0])[1] if hurt else None
 
+    @staticmethod
+    def bandage_hp(s):
+        return round(s["heal"] * (FLASK_BONUS if s["offhand"] == "flask" else 1))
+
     def _do_heal(self, player, patient):
         s = self.stats(player)
         flask = s["offhand"] == "flask"
-        amount = s["heal"] * FLASK_BONUS if flask else s["heal"]
-        self._mend(player, patient, round(amount),
+        self._mend(player, patient, self.bandage_hp(s),
                    "patches up" if flask else "bandages", "patches themself up" if flask else "bandages themself")
 
     def _do_give(self, player, patient):
@@ -1772,12 +1777,16 @@ class Dungeon:
             self._log(f"🩹 **{player.name}** {to_self}: **+{healed}** ({patient.hp}/{cap}){extra}")
         else:
             self._log(f"🩹 **{player.name}** {to_other} **{patient.name}**: **+{healed}** ({patient.hp}/{cap}){extra}")
+            self._tally(player, "healed", healed)
             self._teamwork(player, patient, f"restored {healed} HP to", "🩹")
 
     def _skill(self, player, stat_names, lantern=False):
-        s = self.stats(player)
+        return self.skill_progress(self.stats(player), stat_names, self.rng.randint(2, 4), lantern)
+
+    @staticmethod
+    def skill_progress(s, stat_names, roll, lantern=False):
         best = max(s[n] for n in stat_names)
-        amount = self.rng.randint(2, 4) + max(0, best - ch.BASE_STAT) * 0.8
+        amount = roll + max(0, best - ch.BASE_STAT) * 0.8
         if lantern and s["offhand"] == "lantern":
             amount *= 1.5
         return max(1, round(amount))
@@ -1801,14 +1810,16 @@ class Dungeon:
                                                   consumables=False), source="the chest")
                 self._save_player(p)
 
-    def _do_disarm(self, player, target):
-        s = self.stats(player)
+    @staticmethod
+    def disarm_risk(s, broom):
         fail = DISARM_FAIL - max(0, s[SKILL_STAT["trap"]] - ch.BASE_STAT) * 3
         if s["offhand"] == "lantern":
             fail /= 2
+        return 0 if broom else max(0, fail)
+
+    def _do_disarm(self, player, target):
         broom = ch.has_power(self.content, player, "sure-hands")
-        if broom:
-            fail = 0
+        fail = self.disarm_risk(self.stats(player), broom)
         self._contribute(player, target)
         if self.rng.random() * 100 < fail:
             dmg = self._trap_damage(target, player)
@@ -2043,6 +2054,7 @@ class Dungeon:
                 guard.hp -= taken
                 self._tally(guard, "taken", taken)
                 dmg -= soak
+                self._tally(guard, "covers", 1)
                 self._teamwork(guard, player, "stepped in front of", "🛡️")
                 note = f" *({guard.name}'s shield takes {round(soak)})*"
         dmg = max(1, round(dmg - min(s["armor"] * 0.5, dmg * ARMOR_MAX)))
@@ -2346,7 +2358,7 @@ class Dungeon:
                 album[mdef.id] = {
                     "run": exp.number, "zone": self.zone_name(room.floor), "name": mdef.name,
                     "art": self.room_def().art, "boss": mdef.art,
-                    "party": [{"id": m.user_id, "name": m.name, "look": dict(m.look)}
+                    "party": [{"id": m.user_id, "name": m.name, "look": dict(m.look), "outfit": ch.outfit(self.content, m)}
                               for m in self.members()[:12]],
                 }
                 for m in self.members():

@@ -497,7 +497,7 @@ def orders_panel(d, player, message, now):
         status.append(f"❤️ **{max(0, min(player.hp, s['max_hp']))}/{s['max_hp']}** HP · ⚡ **{player.stamina}**/"
                       f"{ch.STAMINA_MAX} · 🎒 {len(bag)}/{s['bag']}"
                       + (f" · 🪙 {player.run_coins} carried" if player.run_coins else ""))
-        status.append(f"{icon} Your weapon does **{word}** damage · 🎯 {s['accuracy']}% to hit an easy target")
+        status.append(f"{icon} Your weapon does **{word}** damage · 🎯 {s['accuracy']} base aim · See Stats → Combat for hit chances")
         for e in player.effects:
             status.append(f"{EFFECT_ICONS[e]} You're **{EFFECT_WORDS[e]}**"
                           + {"daze": ": you'll lose your next move.", "bleed": ": −1 HP a round. A bandage stops it.",
@@ -647,10 +647,13 @@ def swap_preview(d, player, item, slot, before):
     if damage[1] != damage[0]:
         changes.append(f"{damage[1] - damage[0]:+g} avg dmg")
     for key, unit in (("max_hp", "HP"), ("armor", "armor"), ("bag", "slots"), ("accuracy", "% hit"),
-                      ("crit", "% crit"), ("dodge", "% dodge"), ("heal", "healing"), ("stun", "% stun")):
+                      ("crit", "% crit"), ("dodge", "% dodge"), ("stun", "% stun")):
         delta = after[key] - before[key]
         if delta:
             changes.append(f"{delta:+g}" + ("" if unit.startswith("%") else " ") + unit)
+    heal = d.bandage_hp(after) - d.bandage_hp(before)
+    if heal:
+        changes.append(f"{heal:+} bandage HP")
     return " · ".join(changes)
 
 
@@ -700,48 +703,6 @@ def inventory_embed(d, player, view, note=None):
     embed.set_image(url="attachment://inventory.png")
     embed.set_footer(text=f"Pack {len(player.bag())}/{s['bag']}   •   Stash {len(player.stash())}/{ch.STASH_SIZE}"
                           f"   •   {sum(i.equipped for i in player.items)}/{len(ch.EQUIP_SLOTS)} equipped")
-    return embed
-
-
-def character_embed(d, player, now, note=None):
-    content = d.content
-    s = d.stats(player)
-    inside = d.inside(player.user_id)
-    need = ch.xp_to_next(player.level)
-    title = f"{player.name} · Level {player.level}"
-    desc = []
-    if note:
-        desc += [f"> {note}", ""]
-    desc.append(f"`{bar(player.xp, need, 10)}` {player.xp}/{need} XP")
-    if player.points:
-        desc.append(f"✨ **{player.points} stat point{'s' if player.points != 1 else ''} to spend!**")
-    until = d.recovering(player, now)
-    desc.append("📍 " + ("In the dungeon" if inside else
-                        f"In the infirmary (back <t:{int(until)}:R>)" if until else "In town (safe)"))
-    embed = discord.Embed(title=title, description="\n".join(desc), color=0x2E7D32)
-    embed.set_thumbnail(url="attachment://me.png")  # their emoji character, sent with the panel
-
-    def stat(name):
-        base = getattr(player, name)
-        bonus = s[name] - base
-        return f"{s[name]}" + (f" ({'+' if bonus > 0 else ''}{bonus})" if bonus else "")
-
-    embed.add_field(name="Stats", value=(f"💪 Might {stat('might')} · hammers, spears, hazards\n"
-                                         f"🏃 Agility {stat('agility')} · daggers, whips, dodging, traps\n"
-                                         f"🧠 Wits {stat('wits')} · spells, bandages, locks\n"
-                                         f"❤️ Vitality {stat('vitality')} · +{ch.HP_PER_VITALITY} HP each"),
-                    inline=False)
-    lo, hi = s["damage"]
-    hp = player.hp if inside else s["max_hp"]
-    icon, word = ch.DAMAGE_TYPES[s["dtype"]]
-    embed.add_field(name="Combat", value=(f"❤️ {hp}/{s['max_hp']} HP · 🛡️ {s['armor']} armor\n"
-                                          f"⚔️ {lo}–{hi} +{s['damage_bonus']:.1f} {icon} {word} "
-                                          f"({s['family'] or 'unarmed'})\n🎯 {s['accuracy']}% to hit · "
-                                          f"💥 {s['crit']}% crit · 💨 {s['dodge']}% dodge · 🩹 heals {round(s['heal'])}"))
-    embed.add_field(name="Coins",
-                    value=f"🪙 {player.coins} banked" + (f" · {player.run_coins} carried" if player.run_coins else ""))
-    embed.set_footer(text=f"Rooms cleared: {player.rooms_cleared} · Deepest floor: {player.deepest_floor} · "
-                          f"Falls: {player.deaths}")
     return embed
 
 
@@ -886,8 +847,7 @@ def look_embed(player, note=None):
         f"🎩 **Hats** are found on runs, not picked: you've found **{found}** of {len(ch.HATS)}."
         + (" Press the hat button to change." if found else " Clear rooms to find some (bosses always drop one)."),
         "",
-        "Your face changes in the fight picture when something happens: 🤩 MVP, 😣 a big hit, "
-        "😰 nearly down, 😴 idle, 😵 fell."]
+        "Your puppet wears your gear and reacts to danger, hard hits and victory."]
     embed = discord.Embed(title=f"🎨 {player.name}'s character", description="\n".join(lines), color=0xDEAC3A)
     embed.set_image(url="attachment://look.png")
     return embed

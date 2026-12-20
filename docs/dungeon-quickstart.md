@@ -30,9 +30,18 @@ If a monster has a huge blow lined up, look for the red **!** on its target. Gua
 - **Character** lets you spend points, equip gear and change your look.
 - **Map** shows where you've been. The Album appears after a boss victory and keeps the first group picture captured for each boss, even after a new run starts.
 
+## Reading your character sheet
+
+Open **Character** or type `/dungeon` for your private stats. Use **Refresh** after a round to see what changed.
+
+- **Overview** shows your health, stamina during a run, experience and attributes. Each attribute shows its base value and any bonus. When you have points, pick an attribute to preview its effects. Only **Spend 1** commits the change.
+- **Combat** shows damage, defense and your weapon special. Check the hit chance beside each enemy before picking a target. Base aim alone leaves out enemy evasion.
+- **Field** shows how much you can heal, how quickly you can open locks or clear hazards, and the chance a trap will snap. Check here for party bonuses and gear effects.
+- **Record** shows milestones, coins and contributions to the party. Damage, finishing blows, healing and interceptions count from the start of record tracking.
+
 ## Packing for a floor
 
-Open **Character** or type `/dungeon`. The five combat slots are Main hand, Off hand, Armor, Trinket I and Trinket II. Hats are cosmetic and live in **Look**. Use **Stats** for combat details and level-up points.
+Select **Pack** or **Stash** on your character sheet. The five combat slots are Main hand, Off hand, Armor, Trinket I and Trinket II. Hats are cosmetic and live in **Look**. Use **Stats** to return to your overview.
 
 - **Pack** starts with eight spaces. Each item, including each drink, uses one space. Equipped items sit outside the pack. Some trinkets add spaces while worn.
 - **Stash** holds 60 items across five pages in town. Use **Take** to bring a spare weapon or supplies and **Store** to leave gear behind. You cannot reach the stash during a floor.

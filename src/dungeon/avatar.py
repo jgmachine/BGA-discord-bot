@@ -1,26 +1,19 @@
-"""Emoji characters: a round Twemoji face in a skin tone, a hair style tinted any colour,
-and (once found) a hat. The face swaps for a mood when something happens to them:
-😵 fallen, 🥴 dazed, 😰 nearly down, 🤩 MVP, 😴 idle.
-
-A look is a small dict, kept on the player:
-    {"face": "smile", "tone": "yellow", "hair": "short", "hair_color": "brown", "hat": None}
-
-The art is built once by tools/build_avatars.py into art/avatar/; this only stacks PNGs.
+"""Appearance keys stay compatible with saved characters and older group photos.
+The live renderer uses original fabric puppets. Legacy asset IDs support tools/build_avatars.py.
 """
 import io
 import random
-from functools import lru_cache
 
-from PIL import Image, ImageChops
+from PIL import Image
 
+from . import puppet
 from .engine import characters as ch
 from .engine.content import ART_DIR
 
 ART = ART_DIR / "avatar"
 CANVAS = 192                 # pixels for the whole 48-unit canvas (face, hair, hat)
 
-# Default looks people pick from: round yellow faces with no hands or hats of their own
-# (and none upside down: hair would end up on the chin).
+# Saved expression keys and labels. Only the legacy art builder needs the emoji codes.
 FACES = {
     "smile": {"code": "1f642", "emoji": "🙂", "name": "Smile"},
     "grin": {"code": "1f600", "emoji": "😀", "name": "Grin"},
@@ -52,7 +45,7 @@ MOODS = {"fallen": "1f635", "dazed": "1f974", "low": "1f630", "mvp": "1f929", "i
 # Skin tones: the picker swatch, and for the art builder (skin, its shading, darker
 # features for the darker tones so eyes and mouths still read). Twemoji's own people tones.
 TONES = {
-    "yellow": {"swatch": "🟡", "name": "Classic yellow", "svg": None},
+    "yellow": {"swatch": "🟡", "name": "Honey", "svg": None},
     "light": {"swatch": "🏻", "name": "Light", "svg": ("#F7DECE", "#EEC2AD", None)},
     "medium-light": {"swatch": "🏼", "name": "Medium-light", "svg": ("#F3D2A2", "#E2C196", None)},
     "medium": {"swatch": "🏽", "name": "Medium", "svg": ("#D4AB88", "#C1946F", None)},
@@ -73,7 +66,7 @@ DEFAULT_LOOK = {"face": "smile", "tone": "yellow", "hair": "none", "hair_color":
 
 
 def default_look(user_id):
-    """Someone who hasn't made a character yet: classic yellow, with a face and hair picked
+    """Someone who hasn't made a character yet: honey felt, with a face and hair picked
     from their id, so they look the same every round (and different from each other)."""
     rng = random.Random(user_id)
     return {"face": rng.choice(["smile", "grin", "beam", "happy", "blush", "cool", "nerd", "calm", "wink"]),
@@ -110,45 +103,11 @@ def look_of(raw):
     return look
 
 
-@lru_cache(maxsize=256)
-def _png(path):
-    p = ART / path
-    return Image.open(p).convert("RGBA") if p.exists() else None
-
-
-@lru_cache(maxsize=128)
-def _hair(style, layer, color):
-    gray = _png(f"hair/{style}-{layer}.png")
-    if gray is None:
-        return None
-    return ImageChops.multiply(Image.new("RGBA", gray.size, HAIR_COLORS[color]), gray)
-
-
 def draw(raw_look=None, size=CANVAS, mood=None):
-    """The character as an RGBA picture, size x size. mood: a key of MOODS, or None."""
     look = look_of(raw_look)
-    img = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
-    hair = look["hair"]
-    if hair != "none":
-        back = _hair(hair, "back", look["hair_color"])
-        if back:
-            img.alpha_composite(back)
-    code = MOODS.get(mood) or FACES[look["face"]]["code"]
-    face = _png(f"faces/{code}-{look['tone']}.png") or _png(f"faces/{code}-yellow.png")
-    if face:
-        img.alpha_composite(face)
-    if hair != "none":
-        front = _hair(hair, "front", look["hair_color"])
-        if front:
-            img.alpha_composite(front)
-    if look["hat"]:
-        hat = _png(f"hats/{look['hat']}.png")
-        if hat:
-            img.alpha_composite(hat)
-    extra = {"dazed": "1f4ab", "idle": "1f4a4"}.get(mood)
-    if extra and _png(f"{extra}.png"):
-        img.alpha_composite(_png(f"{extra}.png"), (CANVAS - CANVAS // 3, 0))
-    return img if size == CANVAS else img.resize((size, size), Image.LANCZOS)
+    portrait = puppet.head(look["face"], look["tone"], look["hair"], HAIR_COLORS[look["hair_color"]],
+                           look["hat"], mood)
+    return portrait.resize((size, size), Image.LANCZOS)
 
 
 def mood_for(person, best=0):
@@ -169,14 +128,16 @@ def mood_for(person, best=0):
     return None
 
 
-def preview_png(raw_look):
+def preview_png(raw_look, outfit=None, uid=1):
     """The creator's picture: the character big, and beside it how it reacts in a fight."""
-    from PIL import ImageDraw, ImageFont
+    from PIL import ImageDraw
+    from .gear_art import font as lettering
     W, H = 900, 380
-    img = Image.new("RGBA", (W, H), (30, 26, 24, 255))
-    img.alpha_composite(draw(raw_look, 340), (20, 20))
+    img = Image.new("RGBA", (W, H), (16, 28, 34, 255))
+    from .scene import portrait
+    img.alpha_composite(portrait(raw_look, uid, outfit or {}, 337), (15, 10))
     d = ImageDraw.Draw(img)
-    font = ImageFont.load_default(size=22)
+    font = lettering(22)
     d.text((395, 40), "In a fight:", font=font, fill=(245, 232, 205))
     for i, (mood, label) in enumerate((("mvp", "MVP"), ("hit", "big hit"), ("low", "nearly down"),
                                        ("idle", "idle"), ("fallen", "fell"))):
