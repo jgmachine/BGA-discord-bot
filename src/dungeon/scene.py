@@ -7,7 +7,7 @@ from functools import cache, lru_cache
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
-from . import avatar
+from . import avatar, puppet
 from .engine.content import ART_DIR
 
 W = 1280
@@ -149,7 +149,7 @@ def _color(uid):
 
 
 def _head(person, label, label_color, mvp=False, size=HEAD, best=0):
-    """A person: their emoji character (or, without one, a disc with their initial) ringed
+    """A person: their puppet (or, without one, a disc with their initial) ringed
     by their HP, and a label."""
     pad = s(12)
     w = HEAD_W
@@ -307,24 +307,12 @@ def draw_scene(scene):
 
 
 def _pawn(person, danger):
-    """Paint a little winter coat and boots under the player's existing face and hat."""
+    """The same adventurer as the private sheet, with a battle label and target marker."""
     tile = Image.new("RGBA", (200, 260))
     pen = ImageDraw.Draw(tile)
-    coat = _color(person["id"])
-    trim = tuple(int(c * .58) for c in coat)
-    pen.ellipse((29, 187, 171, 213), fill=(27, 10, 15, 110))
-    for x in (65, 107):
-        pen.rounded_rectangle((x, 168, x + 30, 200), 9, fill=(64, 34, 31), outline=INK, width=4)
-    for x in (43, 128):
-        pen.rounded_rectangle((x, 117, x + 29, 163), 13, fill=trim, outline=INK, width=3)
-        pen.ellipse((x, 148, x + 29, 177), fill=CREAM, outline=INK, width=3)
-    pen.rounded_rectangle((59, 106, 141, 182), 20, fill=coat, outline=INK, width=4)
-    pen.rounded_rectangle((58, 167, 142, 182), 7, fill=CREAM, outline=INK, width=3)
-    for y in (141, 155):
-        pen.ellipse((95, y - 5, 105, y + 5), fill=GOLD, outline=INK, width=2)
-    pen.rounded_rectangle((51, 106, 149, 132), 12, fill=trim, outline=INK, width=3)
-    look = avatar.look_for(person.get("look"), person["id"])
-    tile.alpha_composite(avatar.draw(look, 144, "low" if danger else avatar.mood_for(person)), (28, -8))
+    mood = "low" if danger else avatar.mood_for(person)
+    tile.alpha_composite(portrait(person.get("look"), person["id"], person.get("outfit", {}), 191, mood),
+                         (4, 0))
     if danger:
         pen.ellipse((138, 56, 187, 105), fill=RED, outline=CREAM, width=4)
         _text(pen, (163, 81), "!", 22, stroke=0)
@@ -332,6 +320,15 @@ def _pawn(person, danger):
     frac = person["hp"] / max(1, person["max_hp"])
     _bar(pen, (36, 237, 164, 253), frac, GREEN if frac > .35 else RED)
     return tile
+
+
+def portrait(look, uid, outfit, width, mood=None):
+    armor = outfit.get("armor", (None,))[0]
+    coat = {"elf-apron": (40, 147, 114), "ugly-sweater": (187, 50, 66), "wool-long-johns": (216, 196, 155),
+            "gift-wrap-armor": (167, 65, 127), "reindeer-hide-vest": (142, 77, 45),
+            "nutcracker-breastplate": (98, 135, 169), "yule-log-cloak": (99, 68, 53)}.get(armor, _color(uid))
+    face = avatar.draw(avatar.look_for(look, uid), 400, mood)
+    return puppet.figure(face, coat, outfit, width)
 
 
 def draw_stage(scene):

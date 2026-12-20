@@ -108,9 +108,10 @@ class Player:
     recover_until: float = 0.0  # in the infirmary until then (after falling)
     effects: dict = field(default_factory=dict)  # bleed/daze/blind/tangle -> rounds left
     stamina: int = 0            # ⚡ for special moves, on a run: +1 a round you act, up to STAMINA_MAX
-    look: dict = field(default_factory=dict)  # their emoji character (see src/dungeon/avatar.py); {} = not made yet
+    look: dict = field(default_factory=dict)  # their puppet (see src/dungeon/avatar.py); {} = not made yet
     hats: list = field(default_factory=list)  # hats they've found, to wear in the 🎨 Look panel
 
+    career: dict = field(default_factory=dict)  # personal totals since the record book was introduced
     stance: str = "balanced"
     helpers: dict = field(default_factory=dict)  # recent teammates eligible for a thank-you
     journal: list = field(default_factory=list)  # latest personal recap, kept between panel edits
@@ -293,6 +294,12 @@ def has_power(content, player, power):
 
 # --- derived stats -----------------------------------------------------------
 
+def outfit(content, player):
+    """Snapshot the art keys while we still know what the player wore."""
+    return {i.location: (i.base, content.items[i.base].family or i.location)
+            for i in player.items if i.location in ("weapon", "armor", "offhand")}
+
+
 def stats(content, player, auras=None):
     """Everything combat needs, with gear (and party auras, inside the dungeon) included."""
     mods = dict(auras or {})
@@ -379,7 +386,7 @@ def rest(player, max_hp, now):
     return player.hp
 
 
-# Hats: found on runs, then worn on your emoji character. Looks only, no stats.
+# Hats: found on runs, then worn on your puppet. Looks only, no stats.
 HATS = {"santa": "🎅 Santa hat", "wizard": "🧙 Wizard hat", "tophat": "🎩 Top hat",
         "crown": "👑 Crown", "grad": "🎓 Scholar's cap", "cap": "🧢 Cap", "helmet": "🪖 Helmet",
         "rescue": "⛑️ Rescue helmet", "sunhat": "👒 Sun hat"}

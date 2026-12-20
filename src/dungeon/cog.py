@@ -15,7 +15,7 @@ from discord.ext import commands, tasks
 from src import announcements
 from src.config import Config
 
-from . import avatar, inventory, render
+from . import avatar, inventory, render, sheet
 from .db import DungeonDatabase, SqliteStore
 from .engine import characters as ch
 from .engine.content import load_content, validate
@@ -26,7 +26,7 @@ NO_PINGS = discord.AllowedMentions.none()
 BUMP_COOLDOWN = 20        # seconds between moving the room board back to the bottom
 BURIED_REPOST = 10 * 60   # chat this long below the board brings it back down even if nothing changed
 LOUD_EVERY = 55 * 60      # at most one post an hour notifies people (the round); every other post is silent
-LAYOUT_FORMAT = "stage1"  # the room board with one picture: the drawn fight, with emoji characters
+LAYOUT_FORMAT = "puppets1"  # redraw the live party after upgrading the artwork
 RUN_RESET = "2026-12-17-journey"  # change to close the current run and start a fresh one, once
 RUN_RESET_WHY = "the way down now runs through five regions, all the way to Krampus."
 DATA_VERSION = "mud2"     # bump to wipe the dungeon once (characters and expedition): mud2 is the combat overhaul
@@ -392,13 +392,17 @@ class DungeonCog(commands.Cog):
             await interaction.response.send_message(embed=render.starter_embed(self.content),
                                                     view=StarterView(self), ephemeral=True)
             return
-        embed, view, file = await self.character_panel(player, note)
+        embed, view, file = await self.character_panel(player, note, mode="stats")
         await interaction.response.send_message(embed=embed, view=view, file=file, ephemeral=True)
 
     async def character_panel(self, player, note=None, **options):
         view = CharacterView(self, player, **options)
         if view.mode == "stats":
-            return render.character_embed(self.dungeon, player, time.time(), note), view, portrait(player)
+            card = sheet.snapshot(self.dungeon, player, time.time(), view.section)
+            preview = sheet.training(self.dungeon, player, view.preview) if view.preview else None
+            data = await asyncio.to_thread(sheet.draw, card)
+            file = discord.File(io.BytesIO(data), filename="hero.webp", description=sheet.describe(card))
+            return sheet.embed(card, note, preview), view, file
         embed = render.inventory_embed(self.dungeon, player, view, note)
         snapshot = ch.Player.from_dict(player.to_dict())
         data = await asyncio.to_thread(inventory.draw, self.content, snapshot, view.store, view.capacity,
@@ -438,12 +442,6 @@ def _texts(components):
         yield from _texts(getattr(c, "children", None) or getattr(c, "components", None))
 
 
-def portrait(player):
-    """Their emoji character, for the corner of the character panel."""
-    return discord.File(io.BytesIO(avatar.portrait_png(avatar.look_for(player.look, player.user_id))),
-                        filename="me.png")
-
-
 class StarterView(discord.ui.View):
     def __init__(self, cog):
         super().__init__(timeout=600)
@@ -469,10 +467,14 @@ class StarterView(discord.ui.View):
 class CharacterView(discord.ui.View):
     """One private sheet. Actions refer to item IDs and locations, never grid offsets."""
 
-    def __init__(self, cog, player, store="bag", page=0, selected=None, mode="browse"):
+    def __init__(self, cog, player, store="bag", page=0, selected=None, mode="browse",
+                 section="Overview", preview=None):
         super().__init__(timeout=900)
         self.cog = cog
         self.uid = player.user_id
+        self.section = section
+        self.points = player.points
+        self.preview = preview if player.points and preview in sheet.ATTRIBUTES else None
         d = cog.dungeon
         inside = d.inside(self.uid)
         self.store = "bag" if inside else store
@@ -507,9 +509,14 @@ class CharacterView(discord.ui.View):
         self.button("Look", "look", 0)
         self.button("Refresh", "refresh", 0)
         if self.mode == "stats":
-            if player.points:
+            for name in sheet.PAGES:
+                self.button(name, "section:" + name, 1, primary if name == section else discord.ButtonStyle.secondary)
+            if self.preview:
+                self.button(f"Spend 1 · {self.preview.title()}", "spend:" + self.preview, 2, success)
+                self.button("Cancel", "section:Overview", 2)
+            elif player.points and section == "Overview":
                 for stat, emoji in STAT_BUTTONS:
-                    self.button(f"{emoji} +1 {stat.title()}", "spend:" + stat, 1, success)
+                    self.button(f"{emoji} {stat.title()}", "preview:" + stat, 2)
             return
 
         self.picker("Inspect equipped gear…", worn, 1)
@@ -580,7 +587,12 @@ class CharacterView(discord.ui.View):
         if action == "look":
             await LookView.show(self.cog, interaction, d.player(self.uid))
             return
-        if action.startswith("tab:"):
+        section, preview = "Overview", None
+        if action.startswith("section:"):
+            mode, section = "stats", action[8:]
+        elif action.startswith("preview:"):
+            mode, preview = "stats", action[8:]
+        elif action.startswith("tab:"):
             store, page, selected = action[4:], 0, None
         elif action in ("prev", "next"):
             page += 1 if action == "next" else -1
@@ -588,13 +600,15 @@ class CharacterView(discord.ui.View):
         elif action in ("stats", "gift", "confirm"):
             mode = action
         elif action == "refresh":
-            mode = self.mode
+            mode, section = self.mode, self.section
         elif action != "cancel":
             async with self.cog.lock:
                 player = d.player(self.uid)
                 if action.startswith("spend:"):
                     stat = action[6:]
-                    if ch.spend_point(player, stat):
+                    if self.preview != stat or self.points != player.points:
+                        note = "Your points changed. Preview the upgrade again."
+                    elif ch.spend_point(player, stat):
                         d.store.save_player(player)
                         d.dirty = True
                         note = f"+1 {stat.title()}!"
@@ -619,7 +633,8 @@ class CharacterView(discord.ui.View):
                         current = d.player(self.uid)
                         items = current.bag() if store == "bag" else current.stash()
                         page = next(k for k, i in enumerate(items) if i.id == selected) // inventory.PAGE_SIZE
-        await self.cog.refresh_panel(interaction, note, store=store, page=page, selected=selected, mode=mode)
+        await self.cog.refresh_panel(interaction, note, store=store, page=page, selected=selected, mode=mode,
+                                     section=section, preview=preview)
 
 
 class LookView(discord.ui.View):
@@ -637,7 +652,7 @@ class LookView(discord.ui.View):
             select.callback = self._pick(key)
             self.add_item(select)
 
-        menu("face", "Face", 0, [discord.SelectOption(label=f["name"], value=k, emoji=f["emoji"], default=k == look["face"])
+        menu("face", "Face", 0, [discord.SelectOption(label=f["name"], value=k, default=k == look["face"])
                                  for k, f in avatar.FACES.items()])
         menu("tone", "Skin tone", 1, [discord.SelectOption(label=t["name"], value=k, default=k == look["tone"])
                                       for k, t in avatar.TONES.items()])
@@ -662,8 +677,9 @@ class LookView(discord.ui.View):
 
     @staticmethod
     async def show(cog, interaction, player, note=None):
-        file = discord.File(io.BytesIO(avatar.preview_png(avatar.look_for(player.look, player.user_id))),
-                            filename="look.png")
+        data = await asyncio.to_thread(avatar.preview_png, avatar.look_for(player.look, player.user_id),
+                                       ch.outfit(cog.content, player), player.user_id)
+        file = discord.File(io.BytesIO(data), filename="look.png")
         await interaction.response.edit_message(embed=render.look_embed(player, note), view=LookView(cog, player),
                                                 attachments=[file])
 
