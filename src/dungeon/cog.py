@@ -15,7 +15,7 @@ from discord.ext import commands, tasks
 from src import announcements
 from src.config import Config
 
-from . import avatar, render
+from . import avatar, inventory, render
 from .db import DungeonDatabase, SqliteStore
 from .engine import characters as ch
 from .engine.content import load_content, validate
@@ -392,14 +392,23 @@ class DungeonCog(commands.Cog):
             await interaction.response.send_message(embed=render.starter_embed(self.content),
                                                     view=StarterView(self), ephemeral=True)
             return
-        await interaction.response.send_message(embed=render.character_embed(self.dungeon, player, time.time(), note),
-                                                view=CharacterView(self, player), file=portrait(player),
-                                                ephemeral=True)
+        embed, view, file = await self.character_panel(player, note)
+        await interaction.response.send_message(embed=embed, view=view, file=file, ephemeral=True)
 
-    async def refresh_panel(self, interaction, note=None):
+    async def character_panel(self, player, note=None, **options):
+        view = CharacterView(self, player, **options)
+        if view.mode == "stats":
+            return render.character_embed(self.dungeon, player, time.time(), note), view, portrait(player)
+        embed = render.inventory_embed(self.dungeon, player, view, note)
+        snapshot = ch.Player.from_dict(player.to_dict())
+        data = await asyncio.to_thread(inventory.draw, self.content, snapshot, view.store, view.capacity,
+                                       view.page, view.selected)
+        return embed, view, discord.File(io.BytesIO(data), filename="inventory.png")
+
+    async def refresh_panel(self, interaction, note=None, **options):
         player = self.dungeon.player(interaction.user.id)
-        await interaction.response.edit_message(embed=render.character_embed(self.dungeon, player, time.time(), note),
-                                                view=CharacterView(self, player), attachments=[portrait(player)])
+        embed, view, file = await self.character_panel(player, note, **options)
+        await interaction.response.edit_message(embed=embed, view=view, attachments=[file])
 
     @app_commands.command(name="dungeon", description="Your Workshop Below character: stats, gear and bag")
     async def dungeon_command(self, interaction: discord.Interaction):
@@ -454,197 +463,163 @@ class StarterView(discord.ui.View):
                                                 interaction.user.display_name, starter, time.time()))
         await self.cog.refresh_panel(
             interaction, note="Welcome, adventurer! Press 🎨 Look to make your character, then close this "
-                              "and press ⚔️ Pick your move on the room board.")
+                              "and press ⚔️ Play on the room board.")
 
 
 class CharacterView(discord.ui.View):
-    def __init__(self, cog, player):
+    """One private sheet. Actions refer to item IDs and locations, never grid offsets."""
+
+    def __init__(self, cog, player, store="bag", page=0, selected=None, mode="browse"):
         super().__init__(timeout=900)
         self.cog = cog
-        content = cog.content
+        self.uid = player.user_id
         d = cog.dungeon
-        inside = d.exp is not None and player.user_id in d.exp.members
-        reachable = player.bag() + ([] if inside else player.stash())
+        inside = d.inside(self.uid)
+        self.store = "bag" if inside else store
+        self.capacity = d.stats(player)["bag"] if self.store == "bag" else ch.STASH_SIZE
+        self.page, pages, cells = inventory.shelves(player, self.store, self.capacity, page)
+        worn = [(label, player.equipped(slot)) for slot, label in ch.SLOT_NAMES.items()]
+        stock = [(f"{ch.STORES[self.store]} {n}", item) for n, item in cells]
+        item = next((i for _, i in worn + stock if i and i.id == selected), None)
+        self.selected = item.id if item else None
+        self.source = item.location if item else None
+        self.mode = mode if item or mode == "stats" else "browse"
+        primary, success, danger = discord.ButtonStyle.primary, discord.ButtonStyle.success, discord.ButtonStyle.danger
 
-        if player.points:
-            for stat, emoji in STAT_BUTTONS:
-                button = discord.ui.Button(label=f"+1 {stat.title()}", emoji=emoji,
-                                           style=discord.ButtonStyle.success, row=0)
-                button.callback = self._spend(stat)
-                self.add_item(button)
+        if self.mode in ("confirm", "gift"):
+            if self.mode == "gift":
+                who = discord.ui.UserSelect(placeholder="Choose a teammate" if inside else "Choose a friend", row=0)
+                who.callback = self._recipient
+                self.add_item(who)
+                self.recipient = None
+                self.button("Give item", "send", 1, success)
+            else:
+                self.button(f"Salvage for {ch.item_value(cog.content, item)} coins", "salvage", 1, danger)
+            self.button("Cancel", "cancel", 1)
+            return
 
-        def by_quality(items):
-            order = {r: i for i, r in enumerate(ch.RARITIES)}
-            return sorted(items, key=lambda i: (-order[i.rarity], -i.ilvl, i.id))
+        for key, label in ch.STORES.items():
+            active = key == self.store and self.mode != "stats"
+            self.button(label, "tab:" + key, 0, primary if active else discord.ButtonStyle.secondary,
+                        disabled=inside and key == "stash")
+        self.button(f"Stats +{player.points}" if player.points else "Stats", "stats", 0,
+                    success if player.points else primary if self.mode == "stats" else discord.ButtonStyle.secondary)
+        self.button("Look", "look", 0)
+        self.button("Refresh", "refresh", 0)
+        if self.mode == "stats":
+            if player.points:
+                for stat, emoji in STAT_BUTTONS:
+                    self.button(f"{emoji} +1 {stat.title()}", "spend:" + stat, 1, success)
+            return
 
-        gear = by_quality([i for i in reachable if content.items[i.base].slot != "consumable"])
-        if gear:
-            select = discord.ui.Select(placeholder="Equip an item…", row=1, options=[
-                discord.SelectOption(label=ch.item_name(content, i)[:100], value=str(i.id),
-                                     emoji=ch.RARITY_EMOJI[i.rarity],
-                                     description=f"{content.items[i.base].slot}: {ch.item_summary(content, i)}"[:100])
-                for i in gear[:25]])
-            select.callback = self._equip
-            self.add_item(select)
-
-        usable = {}
-        for i in reachable:
-            if content.items[i.base].slot == "consumable":
-                usable.setdefault(i.base, []).append(i)
-        if usable:
-            select = discord.ui.Select(placeholder="Use a consumable…", row=2, options=[
-                discord.SelectOption(label=f"{content.items[base].name} ×{len(items)}", value=str(items[0].id),
-                                     description=ch.item_summary(content, items[0])[:100])
-                for base, items in list(usable.items())[:25]])
-            select.callback = self._use
-            self.add_item(select)
-
+        self.picker("Inspect equipped gear…", worn, 1)
+        self.picker(f"Inspect {ch.STORES[self.store].lower()} item…", stock, 2)
+        if pages > 1:
+            self.button("‹ Previous", "prev", 3, disabled=self.page == 0)
+            self.button("Next ›", "next", 3, disabled=self.page == pages - 1)
+        if not item:
+            return
+        if item.equipped:
+            self.button("Unequip to pack", "bag", 4)
+            if not inside:
+                self.button("Unequip to stash", "stash", 4)
+            return
+        for slot in ch.fits(cog.content, item):
+            self.button("Equip " + ch.SLOT_NAMES[slot], slot, 4, success)
+        base = cog.content.items[item.base]
+        if inside and base.slot == "consumable":
+            self.button("Throw" if base.effect == "throw" else "Consume", "use", 4, success)
         if not inside:
-            junk = by_quality([i for i in reachable if not i.equipped])[::-1]
-            if junk:
-                select = discord.ui.Select(placeholder="Salvage an item for coins…", row=3, options=[
-                    discord.SelectOption(label=ch.item_name(content, i)[:100], value=str(i.id),
-                                         emoji=ch.RARITY_EMOJI[i.rarity],
-                                         description=f"Salvage for {ch.item_value(content, i)} coins")
-                    for i in junk[:25]])
-                select.callback = self._salvage
-                self.add_item(select)
-
-        if giveable(content, player, inside):
-            give = discord.ui.Button(label="Give an item", emoji="🎁", row=4)
-            give.callback = self._give
-            self.add_item(give)
-
-        look = discord.ui.Button(label="Look", emoji="🎨", row=4,
-                                 style=discord.ButtonStyle.primary if not avatar.made(player.look) else discord.ButtonStyle.secondary)
-        look.callback = self._look
-        self.add_item(look)
-
-        refresh = discord.ui.Button(label="Refresh", emoji="🔄", row=4)
-        refresh.callback = self._refresh
-        self.add_item(refresh)
-
-    def _player(self, interaction):
-        return self.cog.dungeon.player(interaction.user.id)
-
-    def _spend(self, stat):
-        async def callback(interaction):
-            async with self.cog.lock:
-                player = self._player(interaction)
-                ok = ch.spend_point(player, stat)
-                self.cog.dungeon.store.save_player(player)
-                self.cog.dungeon.dirty = True
-            await self.cog.refresh_panel(interaction, note=f"+1 {stat.title()}!" if ok else "No points to spend.")
-        return callback
-
-    async def _equip(self, interaction):
-        async with self.cog.lock:
-            player = self._player(interaction)
-            item = player.item(int(interaction.data["values"][0]))
-            inside = self.cog.dungeon.exp and player.user_id in self.cog.dungeon.exp.members
-            if item is None or item.equipped or (inside and item.location == "stash"):
-                note = "You can't reach that right now."
+            if self.store == "bag":
+                self.button("Store", "stash", 4)
             else:
-                note = ch.equip(self.cog.content, player, item)
-                self.cog.dungeon.store.save_player(player)
-                self.cog.dungeon.dirty = True
-        await self.cog.refresh_panel(interaction, note=note)
+                self.button("Take", "bag", 4)
+        if item.rarity != "unique":
+            self.button("Give", "gift", 4)
+            if not inside:
+                self.button("Salvage…", "confirm", 4, danger)
 
-    async def _use(self, interaction):
-        async with self.cog.lock:
-            result = self.cog.dungeon.use_item(interaction.user.id, int(interaction.data["values"][0]), time.time())
-        await self.cog.refresh_panel(interaction, note=result.message)
+    async def interaction_check(self, interaction):
+        return interaction.user.id == self.uid
 
-    async def _salvage(self, interaction):
-        async with self.cog.lock:
-            d = self.cog.dungeon
-            player = self._player(interaction)
-            item = player.item(int(interaction.data["values"][0]))
-            if item is None or item.equipped or (d.exp and player.user_id in d.exp.members):
-                note = "You can only salvage in town."
-            else:
-                value = ch.item_value(self.cog.content, item)
-                player.items.remove(item)
-                player.coins += value
-                d.store.save_player(player)
-                note = f"Salvaged {ch.item_name(self.cog.content, item)} for {value} coins."
-        await self.cog.refresh_panel(interaction, note=note)
+    def button(self, label, action, row, style=discord.ButtonStyle.secondary, disabled=False):
+        button = discord.ui.Button(label=label, style=style, row=row, disabled=disabled)
 
-    async def _give(self, interaction):
-        player = self._player(interaction)
-        if player is None:
-            await self.cog.refresh_panel(interaction)
-            return
-        await interaction.response.edit_message(view=GiveView(self.cog, player))
+        async def click(interaction):
+            await self.act(interaction, action)
 
-    async def _refresh(self, interaction):
-        await self.cog.refresh_panel(interaction)
+        button.callback = click
+        self.add_item(button)
 
-    async def _look(self, interaction):
-        player = self._player(interaction)
-        if player is None:
-            await self.cog.refresh_panel(interaction)
-            return
-        await LookView.show(self.cog, interaction, player)
-
-
-def giveable(content, player, inside):
-    """What someone can hand over: unequipped, not a unique, and within reach (just the bag on a run)."""
-    reach = player.bag() + ([] if inside else player.stash())
-    order = {r: i for i, r in enumerate(ch.RARITIES)}
-    return sorted((i for i in reach if not i.equipped and i.rarity != "unique"),
-                  key=lambda i: (-order[i.rarity], -i.ilvl, i.id))
-
-
-class GiveView(discord.ui.View):
-    """🎁 Pick an item, pick who gets it, then Give. Opened from the character panel, in its place."""
-
-    def __init__(self, cog, player):
-        super().__init__(timeout=600)
-        self.cog = cog
-        self.item_id = None
-        self.recipient_id = None
-        content = cog.content
-        inside = cog.dungeon.inside(player.user_id)
-        items = giveable(content, player, inside)
-        if items:
-            select = discord.ui.Select(placeholder="Which item?", row=0, options=[
-                discord.SelectOption(label=ch.item_name(content, i)[:100], value=str(i.id),
-                                     emoji=ch.RARITY_EMOJI[i.rarity],
-                                     description=f"{content.items[i.base].slot}: {ch.item_summary(content, i)}"[:100])
-                for i in items[:25]])
-            select.callback = self._pick_item
+    def picker(self, placeholder, pairs, row):
+        content = self.cog.content
+        options = [discord.SelectOption(label=f"{label} · {ch.item_name(content, i)}"[:100],
+                                        value=str(i.id), emoji=ch.RARITY_EMOJI[i.rarity],
+                                        description=ch.item_summary(content, i)[:100] or None,
+                                        default=i.id == self.selected) for label, i in pairs if i]
+        if options:
+            select = discord.ui.Select(placeholder=placeholder, row=row, options=options)
+            select.callback = self._inspect
             self.add_item(select)
-        who = discord.ui.UserSelect(placeholder="Someone in your party" if inside else "Who gets it?", row=1)
-        who.callback = self._pick_recipient
-        self.add_item(who)
-        give = discord.ui.Button(label="Give", emoji="🎁", style=discord.ButtonStyle.success, row=2)
-        give.callback = self._give
-        self.add_item(give)
-        back = discord.ui.Button(label="Back", emoji="↩️", row=2)
-        back.callback = self._back
-        self.add_item(back)
 
-    async def _pick_item(self, interaction):
-        self.item_id = int(interaction.data["values"][0])
+    async def _inspect(self, interaction):
+        await self.cog.refresh_panel(interaction, store=self.store, page=self.page,
+                                     selected=int(interaction.data["values"][0]))
+
+    async def _recipient(self, interaction):
+        self.recipient = int(interaction.data["values"][0])
         await interaction.response.defer()
 
-    async def _pick_recipient(self, interaction):
-        self.recipient_id = int(interaction.data["values"][0])
-        await interaction.response.defer()
-
-    async def _give(self, interaction):
-        if self.item_id is None or self.recipient_id is None:
-            await interaction.response.send_message("Pick an item and who gets it first.", ephemeral=True)
+    async def act(self, interaction, action):
+        d = self.cog.dungeon
+        store, page, selected, mode = self.store, self.page, self.selected, "browse"
+        note = None
+        if action == "send" and not self.recipient:
+            await interaction.response.send_message("Choose a recipient first.", ephemeral=True)
             return
-        async with self.cog.lock:
-            result = self.cog.dungeon.give_item(interaction.user.id, self.item_id, self.recipient_id, time.time())
-            if result.ok:
-                self.cog.dungeon.dirty = True
-        await self.cog.refresh_panel(interaction, note=result.message)
-
-    async def _back(self, interaction):
-        await self.cog.refresh_panel(interaction)
+        if action == "look":
+            await LookView.show(self.cog, interaction, d.player(self.uid))
+            return
+        if action.startswith("tab:"):
+            store, page, selected = action[4:], 0, None
+        elif action in ("prev", "next"):
+            page += 1 if action == "next" else -1
+            selected = None
+        elif action in ("stats", "gift", "confirm"):
+            mode = action
+        elif action == "refresh":
+            mode = self.mode
+        elif action != "cancel":
+            async with self.cog.lock:
+                player = d.player(self.uid)
+                if action.startswith("spend:"):
+                    stat = action[6:]
+                    if ch.spend_point(player, stat):
+                        d.store.save_player(player)
+                        d.dirty = True
+                        note = f"+1 {stat.title()}!"
+                    else:
+                        note = "No points to spend."
+                    mode = "stats"
+                elif action == "send":
+                    item = player.item(selected)
+                    if not item or item.location != self.source:
+                        note = "That item moved. Select it again."
+                    else:
+                        result = d.give_item(self.uid, selected, self.recipient, time.time())
+                        note = result.message
+                        if result.ok:
+                            d.dirty = True
+                else:
+                    result = d.inventory_action(self.uid, selected, self.source, action, time.time())
+                    note = result.message
+                    if result.ok and action in ch.STORES:
+                        store = action
+                        # Fetch again for stores that return a fresh player for each read.
+                        current = d.player(self.uid)
+                        items = current.bag() if store == "bag" else current.stash()
+                        page = next(k for k, i in enumerate(items) if i.id == selected) // inventory.PAGE_SIZE
+        await self.cog.refresh_panel(interaction, note, store=store, page=page, selected=selected, mode=mode)
 
 
 class LookView(discord.ui.View):

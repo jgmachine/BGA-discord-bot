@@ -351,10 +351,12 @@ class Dungeon:
     def members(self):
         return [p for p in (self.player(uid) for uid in self.exp.members) if p]
 
-    def auras(self):
+    def auras(self, preview=None):
         """Bonuses from the aura gear of everyone in the party. The strongest of each applies."""
         best = {}
         for p in self.members():
+            if preview is not None and p.user_id == preview.user_id:
+                p = preview
             for item in p.items:
                 if item.equipped:
                     for k, v in ch.item_auras(self.content, item).items():
@@ -371,7 +373,7 @@ class Dungeon:
         """Stats with party auras and rookie's luck while inside the dungeon."""
         if not self.inside(player.user_id):
             return ch.stats(self.content, player)
-        mods = dict(self.auras())
+        mods = self.auras(preview=player)
         gap = self.rookie_gap(player)
         if gap:
             mods["damage"] = mods.get("damage", 0) + ROOKIE_DAMAGE * gap
@@ -2163,7 +2165,32 @@ class Dungeon:
         self.notices.append(f"🌑 **Run #{exp.number} failed** at {where}. The workshop reshapes itself "
                             f"for the next attempt.")
 
-    # --- consumables (instant, between rounds) ------------------------------
+    # --- inventory and consumables (instant, between rounds) ------------------------------
+    def inventory_action(self, uid, item_id, source, action, now):
+        """Validate even an old Discord panel against the character's current location."""
+        player = self.player(uid)
+        item = player.item(item_id) if player else None
+        if not item or item.location != source:
+            return Result(False, "That item moved. Select it again.")
+        inside = self.inside(uid)
+        if action == "use":
+            return self.use_item(uid, item_id, now)
+        if action == "salvage":
+            if inside or item.equipped or item.rarity == "unique":
+                return Result(False, "Only unequipped, unbound items can be salvaged in town.")
+            value = ch.item_value(self.content, item)
+            player.items.remove(item)
+            player.coins += value
+            note = f"Salvaged {ch.item_name(self.content, item)} for {value} coins."
+        else:
+            ok, note = ch.move_item(self.content, player, item, action, inside=inside)
+            if not ok:
+                return Result(False, note)
+            self._clamp(player)
+        self.store.save_player(player)
+        self.dirty = True
+        return Result(True, note)
+
     def give_item(self, user_id, item_id, recipient_id, now):
         """Hand an item to someone else. On a run: from your bag to a teammate's, in the party with you.
         In town: from your bag or stash to anyone's stash. Uniques stay with whoever found them."""
