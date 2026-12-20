@@ -29,3 +29,15 @@ If a monster has a huge blow lined up, look for the red **!** on its target. Gua
 - **History** opens the last round. Use Earlier and Later to browse the current run.
 - **Character** lets you spend points, equip gear and change your look.
 - **Map** shows where you've been. The Album appears after a boss victory and keeps the first group picture captured for each boss, even after a new run starts.
+
+## Packing for a floor
+
+Open **Character** or type `/dungeon`. The five combat slots are Main hand, Off hand, Armor, Trinket I and Trinket II. Hats are cosmetic and live in **Look**. Use **Stats** for combat details and level-up points.
+
+- **Pack** starts with eight spaces. Each item, including each drink, uses one space. Equipped items sit outside the pack. Some trinkets add spaces while worn.
+- **Stash** holds 60 items across five pages in town. Use **Take** to bring a spare weapon or supplies and **Store** to leave gear behind. You cannot reach the stash during a floor.
+- Pick a number in the dropdown matching the picture. Inspect the item's effects and compare it with what you're wearing. Each trinket slot has its own comparison. The average damage change includes weapon and flat damage bonuses before hit chance, critical hits or monster defenses.
+- **Equip** swaps the old piece back into the same container, even when full. To remove something without a replacement, select it from the equipped menu. If a swap would shrink your pack too far, free space first.
+- **Give** sends an unequipped item to a friend's stash in town or a teammate's pack on an expedition. **Salvage** in town shows the coin payout before you confirm. Bound uniques cannot be gifted or manually salvaged.
+
+Keep space for drops. A full pack automatically turns new loot into coins. A fall can cost unequipped gear in your pack. Clearing a floor banks non-consumable gear, selling excess if your stash is full. Supplies stay in your pack.

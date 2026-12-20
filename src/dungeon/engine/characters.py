@@ -407,24 +407,67 @@ def new_player(content, user_id, name, starter, now):
     return player
 
 
-def equip(content, player, item):
-    """Equip an item from the bag or stash. Returns a message."""
-    base = content.items[item.base]
-    if base.slot == "consumable":
-        return "You can't equip that."
-    back_to = item.location if item.location in ("bag", "stash") else "stash"
-    if base.slot == "trinket":
-        slot = next((s for s in ("trinket1", "trinket2") if not player.equipped(s)), "trinket1")
+SLOT_NAMES = {"weapon": "Main hand", "offhand": "Off hand", "armor": "Armor",
+              "trinket1": "Trinket I", "trinket2": "Trinket II"}
+STORES = {"bag": "Pack", "stash": "Stash"}
+
+
+def fits(content, item):
+    slot = content.items[item.base].slot
+    if slot == "trinket":
+        return ("trinket1", "trinket2")
+    return (slot,) if slot in EQUIP_SLOTS else ()
+
+
+def move_item(content, player, item, destination, *, inside=False):
+    """Move or swap one item. Check the resulting capacity before changing either location."""
+    source = item.location
+    if player.item(item.id) is not item or source == destination:
+        return False, "That item has moved. Choose it again."
+    if inside and "stash" in (source, destination):
+        return False, "Your stash is in town."
+    if destination in STORES:
+        old = None
+    elif destination in fits(content, item) and source in STORES:
+        old = player.equipped(destination)
     else:
-        slot = base.slot
-    old = player.equipped(slot)
+        return False, "That item doesn't fit there."
+    # A full pack can swap pieces one for one. Legacy overfull packs may still unload.
+    used = len(player.bag())
+    occupied = used + int(destination == "bag") - int(source == "bag" and old is None)
+    previous = stats(content, player)["bag"]
+    capacity = previous
+    if item.equipped:
+        capacity -= item_mods(content, item).get("bag", 0)
+    if destination in EQUIP_SLOTS:
+        capacity += item_mods(content, item).get("bag", 0)
     if old:
-        old.location = back_to
-    item.location = slot
-    cap = stats(content, player)["max_hp"]
-    player.hp = min(player.hp, cap)
-    swapped = f" ({item_name(content, old)} went to your {back_to})" if old else ""
-    return f"Equipped **{item_name(content, item)}**{swapped}."
+        capacity -= item_mods(content, old).get("bag", 0)
+    if occupied > capacity and (occupied > used or capacity < previous):
+        needed = occupied - capacity
+        return False, f"Free {needed} pack slot{'s' if needed != 1 else ''} first. This would leave {occupied}/{capacity}."
+    if destination == "stash" and len(player.stash()) >= STASH_SIZE:
+        return False, "Your stash is full."
+    if old:
+        old.location = source
+    item.location = destination
+    label = item_name(content, item)
+    if destination in STORES:
+        return True, f"Moved **{label}** to your {STORES[destination].lower()}."
+    swapped = f" {item_name(content, old)} returned to your {STORES[source].lower()}." if old else ""
+    return True, f"Equipped **{label}** in {SLOT_NAMES[destination]}.{swapped}"
+
+
+def equip(content, player, item):
+    """Auto-select an empty compatible slot for callers without the slot picker."""
+    slots = fits(content, item)
+    if not slots:
+        return "You can't equip that."
+    slot = next((s for s in slots if not player.equipped(s)), slots[0])
+    ok, note = move_item(content, player, item, slot, inside=player.in_expedition)
+    if ok:
+        player.hp = min(player.hp, stats(content, player)["max_hp"])
+    return note
 
 
 def spend_point(player, stat):

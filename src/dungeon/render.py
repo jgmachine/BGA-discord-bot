@@ -5,7 +5,7 @@ import logging
 
 import discord
 
-from . import mapdraw, scene
+from . import inventory, mapdraw, scene
 from .engine import characters as ch
 from .engine.content import ART_DIR
 from .engine.expedition import EFFECT_ICONS, EFFECT_WORDS, ROOM_KINDS, STANCES
@@ -635,6 +635,74 @@ def map_view(d):
     return view
 
 
+def swap_preview(d, player, item, slot, before):
+    """Calculate the change using a copy, including weapon scaling and shared auras."""
+    trial = ch.Player.from_dict(player.to_dict())
+    ok, message = ch.move_item(d.content, trial, trial.item(item.id), slot, inside=d.inside(player.user_id))
+    if not ok:
+        return "⚠️ " + message
+    after = d.stats(trial)
+    changes = []
+    damage = [sum(s["damage"]) / 2 + s["damage_bonus"] for s in (before, after)]
+    if damage[1] != damage[0]:
+        changes.append(f"{damage[1] - damage[0]:+g} avg dmg")
+    for key, unit in (("max_hp", "HP"), ("armor", "armor"), ("bag", "slots"), ("accuracy", "% hit"),
+                      ("crit", "% crit"), ("dodge", "% dodge"), ("heal", "healing"), ("stun", "% stun")):
+        delta = after[key] - before[key]
+        if delta:
+            changes.append(f"{delta:+g}" + ("" if unit.startswith("%") else " ") + unit)
+    return " · ".join(changes)
+
+
+def inventory_embed(d, player, view, note=None):
+    content = d.content
+    inside = d.inside(player.user_id)
+    item = player.item(view.selected)
+    lines = [f"> {note}"] if note else []
+    s = d.stats(player)
+    hp = player.hp if inside else s["max_hp"]
+    lines.append(f"❤️ {hp}/{s['max_hp']}   ·   🛡️ {s['armor']}   ·   🪙 {player.coins} banked"
+                 + (f"   ·   {player.run_coins} carried" if inside else ""))
+    if item:
+        base = content.items[item.base]
+        where = ch.SLOT_NAMES.get(item.location) or ch.STORES[item.location]
+        lines += [f"### {ch.item_label(content, item)}",
+                  f"**{item.rarity.title()}** · Item level {item.ilvl} · {where}",
+                  ch.item_summary(content, item)]
+        if view.mode == "confirm":
+            lines.append("⚠️ **Permanently salvage this item?** You can’t undo this.")
+        elif view.mode == "gift":
+            lines.append("🎁 Choose who gets this item, then press Give item.")
+        else:
+            if base.flavor:
+                lines.append(f"*{base.flavor}*")
+            if not item.equipped:
+                for slot in ch.fits(content, item):
+                    old = player.equipped(slot)
+                    comparison = (f"{ch.item_label(content, old)} · {ch.item_summary(content, old)}"
+                                  if old else "Empty")
+                    lines.append(f"**{ch.SLOT_NAMES[slot]}** · {comparison}")
+                    delta = swap_preview(d, player, item, slot, s)
+                    if delta:
+                        lines.append(f"↳ {delta}")
+            if item.rarity == "unique":
+                lines.append("🔒 Bound · cannot be given away or salvaged.")
+    else:
+        lines.append("Select a numbered item or equipped piece to inspect it. Change hats in **Look**.")
+    if inside:
+        lines.append("🔒 Stash in town · Unequipped pack gear is at risk if you fall.")
+    if len(player.bag()) >= s["bag"]:
+        lines.append("⚠️ Pack full. Extra dungeon drops are salvaged for coins.")
+    if len(player.stash()) >= ch.STASH_SIZE:
+        lines.append("⚠️ Stash full. Extra gear is salvaged when you return to town.")
+    color = int(inventory.RIMS[item.rarity][1:], 16) if item else 0xE7B45D
+    embed = discord.Embed(title=f"{player.name} · Level {player.level}", description="\n".join(lines), color=color)
+    embed.set_image(url="attachment://inventory.png")
+    embed.set_footer(text=f"Pack {len(player.bag())}/{s['bag']}   •   Stash {len(player.stash())}/{ch.STASH_SIZE}"
+                          f"   •   {sum(i.equipped for i in player.items)}/{len(ch.EQUIP_SLOTS)} equipped")
+    return embed
+
+
 def character_embed(d, player, now, note=None):
     content = d.content
     s = d.stats(player)
@@ -672,23 +740,6 @@ def character_embed(d, player, now, note=None):
                                           f"💥 {s['crit']}% crit · 💨 {s['dodge']}% dodge · 🩹 heals {round(s['heal'])}"))
     embed.add_field(name="Coins",
                     value=f"🪙 {player.coins} banked" + (f" · {player.run_coins} carried" if player.run_coins else ""))
-    slots = {"weapon": "Weapon", "offhand": "Off-hand", "armor": "Armor",
-             "trinket1": "Trinket", "trinket2": "Trinket"}
-    gear = []
-    for slot, label in slots.items():
-        item = player.equipped(slot)
-        gear.append(f"**{label}:** {ch.item_label(content, item)} — {ch.item_summary(content, item)}"
-                    if item else f"**{label}:** —")
-    embed.add_field(name="Equipped", value="\n".join(gear)[:1024], inline=False)
-    bag = player.bag()
-    embed.add_field(name=f"🎒 Bag ({len(bag)}/{s['bag']})" + (" · lost if you fall!" if inside and bag else ""),
-                    value="\n".join(ch.item_label(content, i) for i in bag[:12])[:1024] or "Empty", inline=False)
-    stash = player.stash()
-    if stash:
-        embed.add_field(name=f"🏠 Stash ({len(stash)}/{ch.STASH_SIZE})",
-                        value=("\n".join(ch.item_label(content, i) for i in stash[:8])
-                               + (f"\n…and {len(stash) - 8} more" if len(stash) > 8 else ""))[:1024],
-                        inline=False)
     embed.set_footer(text=f"Rooms cleared: {player.rooms_cleared} · Deepest floor: {player.deepest_floor} · "
                           f"Falls: {player.deaths}")
     return embed
