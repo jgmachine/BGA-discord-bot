@@ -26,7 +26,7 @@ NO_PINGS = discord.AllowedMentions.none()
 BUMP_COOLDOWN = 20        # seconds between moving the room board back to the bottom
 BURIED_REPOST = 10 * 60   # chat this long below the board brings it back down even if nothing changed
 LOUD_EVERY = 55 * 60      # at most one post an hour notifies people (the round); every other post is silent
-LAYOUT_FORMAT = "scene7"  # the room board with one picture: the drawn fight, with emoji characters
+LAYOUT_FORMAT = "stage1"  # the room board with one picture: the drawn fight, with emoji characters
 RUN_RESET = "2026-12-17-journey"  # change to close the current run and start a fresh one, once
 RUN_RESET_WHY = "the way down now runs through five regions, all the way to Krampus."
 DATA_VERSION = "mud2"     # bump to wipe the dungeon once (characters and expedition): mud2 is the combat overhaul
@@ -93,10 +93,15 @@ class DungeonCog(commands.Cog):
             await self.post_runs()
             await self.post_notices()
             channel = self.channel()
-            for log in logs:  # each round's story, then the board moves below it
-                if channel is not None:
+            milestone = False
+            for log in logs:
+                scene = log.get("scene") or {}
+                if channel is not None and (any(p.get("fell") for p in scene.get("people", []))
+                                            or any(f["boss"] and f["state"] == "defeated"
+                                                   for f in scene.get("foes", []))):
                     await self.post_round(channel, log)
-            await self.sync_message(repost=bool(logs))
+                    milestone = True
+            await self.sync_message(repost=milestone)
             await self.post_run_record()
         except Exception:
             logger.exception("Dungeon loop failed")
@@ -136,7 +141,7 @@ class DungeonCog(commands.Cog):
 
     async def sync_message(self, repost=False):
         """Keep the room board current: edit it in place, or post it afresh at the bottom
-        after a round, for a new room, or when chat has buried it."""
+        for a milestone, a new room, or when chat has buried it."""
         d = self.dungeon
         channel = self.channel()
         if channel is None or d.exp is None:
@@ -146,7 +151,7 @@ class DungeonCog(commands.Cog):
         message_id = self.state("message_id")
         fresh = (repost or not message_id or self.state("message_format") != LAYOUT_FORMAT
                  or self.state("message_serial") != serial)
-        buried = self.buried_at and (d.dirty or now - self.buried_at >= BURIED_REPOST)
+        buried = self.buried_at and now - self.buried_at >= BURIED_REPOST
         if not fresh and buried and now - self.last_bump >= BUMP_COOLDOWN:
             fresh = True
             self.last_bump = now
@@ -157,31 +162,41 @@ class DungeonCog(commands.Cog):
                 self.message = await channel.fetch_message(int(message_id))
             except discord.NotFound:
                 self.message, fresh = None, True
-        if not fresh:
-            async with self.lock:
-                attached = {a.filename.rsplit(".", 1)[0] for a in self.message.attachments}
-                # an edit can only show pictures the message already carries: if the board now
-                # needs another one (the map at a fork, say), post it afresh instead
-                fresh = not {key for key, _ in render.gallery_art(d)} <= attached
-                if not fresh:
-                    view = render.room_layout(d, now, attached)
-                    d.dirty = False
-        if not fresh:
-            try:  # name the pictures it carries, so Discord keeps showing them after the edit
-                await self.message.edit(view=view, attachments=list(self.message.attachments))
-                return
-            except discord.NotFound:
-                self.message = None
         async with self.lock:
             view = render.room_layout(d, now)
-            files = render.room_files(d)
+            # Refresh on actual scene changes, including mid-round joins and gear changes.
+            snapshot = d.live_scene() if ("scene", render.LIVE) in render.gallery_art(d) else None
+            key = (serial, d.exp.number, d.exp.round_no, snapshot)
+            reuse = not fresh and snapshot and key == getattr(self, "_picture_key", None)
+            if not snapshot:
+                files = render.room_files(d)
+            elif not reuse:
+                files = [await asyncio.to_thread(render.stage_file, snapshot)]
             d.dirty = False
-        if self.message is not None:
-            try:
-                await self.message.delete()
-            except discord.HTTPException:
-                pass
-        self.message = await channel.send(view=view, files=files, allowed_mentions=NO_PINGS, silent=True)
+        try:
+            if not fresh:
+                try:
+                    attachments = list(self.message.attachments) if reuse else files
+                    self.message = await self.message.edit(view=view, attachments=attachments,
+                                                           allowed_mentions=NO_PINGS)
+                    self._picture_key = key
+                    return
+                except discord.NotFound:
+                    self.message = None
+                    d.dirty = True
+                    self.set_state("message_id", "")
+                    return
+            old = self.message
+            self.message = await channel.send(view=view, files=files, allowed_mentions=NO_PINGS, silent=True)
+            self._picture_key = key
+            if old is not None:
+                try:
+                    await old.delete()
+                except discord.HTTPException:
+                    pass
+        except Exception:
+            d.dirty = True
+            raise
         self.buried_at = 0.0
         self.set_state("message_id", str(self.message.id))
         self.set_state("message_serial", serial)
@@ -300,15 +315,33 @@ class DungeonCog(commands.Cog):
         if cid == "dgn:me":
             await self.open_panel(interaction)
             return
-        if cid.startswith("dgn:log:"):  # a round's full play-by-play, just for you
+        if cid.startswith(("dgn:log:", "dgn:page:")):  # a round's full play-by-play, just for you
             _, _, run, round_no = cid.split(":")
             entry = self.db.round_entry(int(run), int(round_no))
             if entry is None:
                 await interaction.response.send_message("That round's play-by-play isn't kept anymore.",
                                                         ephemeral=True)
             else:
-                await interaction.response.send_message(
-                    view=render.round_details_view(d, json.loads(entry)), ephemeral=True)
+                view = render.round_details_view(d, json.loads(entry))
+                if cid.startswith("dgn:page:"):
+                    await interaction.response.edit_message(view=view)
+                else:
+                    await interaction.response.send_message(view=view, ephemeral=True)
+            return
+        if cid == "dgn:album" and d.exp:
+            card = d.exp.world.get("album", {}).get(interaction.data["values"][0])
+            if card:
+                await interaction.response.defer(ephemeral=True, thinking=True)
+                photo = await asyncio.to_thread(render.scene.postcard, card)
+                await interaction.followup.send(
+                    f"📸 **{card['zone']}** · Run #{card['run']} · We beat {card['name']}!",
+                    file=discord.File(io.BytesIO(photo), filename="souvenir.webp"),
+                    ephemeral=True, allowed_mentions=NO_PINGS)
+            else:
+                await interaction.response.send_message("That photo isn't in the album.", ephemeral=True)
+            return
+        if cid == "dgn:report" and d.exp:
+            await interaction.response.send_message(view=render.scouting_report(d, now), ephemeral=True)
             return
         if cid == "dgn:map":
             async with self.lock:
@@ -321,14 +354,20 @@ class DungeonCog(commands.Cog):
             else:
                 await interaction.response.send_message(view=view, files=files, ephemeral=True)
             return
-        in_panel = cid.startswith(("dgn:o:", "dgn:pu:")) or cid in ("dgn:h", "dgn:s")
+        in_panel = cid.startswith(("dgn:o:", "dgn:pu:", "dgn:repeat:")) or cid in ("dgn:move", "dgn:h", "dgn:s", "dgn:stance", "dgn:thanks")
         async with self.lock:
             if d.player(user.id) is None:
                 result = None
+            elif cid == "dgn:stance":
+                result = d.choose_stance(user.id, interaction.data["values"][0])
+            elif cid == "dgn:thanks":
+                result = d.thank(user.id, int(interaction.data["values"][0]))
+            elif cid.startswith("dgn:repeat:"):
+                result = d.set_order(user.id, user.display_name, cid[len("dgn:repeat:"):], now)
             elif cid.startswith("dgn:o:"):
-                result = d.set_order(user.id, user.display_name, cid[len("dgn:o:"):], now)
-            elif cid in ("dgn:h", "dgn:s"):  # the "help a teammate" and ⚡ special dropdowns
-                result = d.set_order(user.id, user.display_name, interaction.data["values"][0], now)
+                result = d.set_order(user.id, user.display_name, cid[len("dgn:o:"):], now, once=True)
+            elif cid in ("dgn:move", "dgn:h", "dgn:s"):  # the "help a teammate" and ⚡ special dropdowns
+                result = d.set_order(user.id, user.display_name, interaction.data["values"][0], now, once=True)
             elif cid.startswith("dgn:pu:"):
                 result = d.use_item(user.id, int(cid[len("dgn:pu:"):]), now)
             else:  # "dgn:open", and any button on a board from an older version

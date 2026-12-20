@@ -304,3 +304,125 @@ def draw_scene(scene):
     img.convert("RGB").save(out, "WEBP", quality=82, method=4)
     return out.getvalue()
 
+
+
+def _pawn(person, danger):
+    """Paint a little winter coat and boots under the player's existing face and hat."""
+    tile = Image.new("RGBA", (200, 260))
+    pen = ImageDraw.Draw(tile)
+    coat = _color(person["id"])
+    trim = tuple(int(c * .58) for c in coat)
+    pen.ellipse((29, 187, 171, 213), fill=(27, 10, 15, 110))
+    for x in (65, 107):
+        pen.rounded_rectangle((x, 168, x + 30, 200), 9, fill=(64, 34, 31), outline=INK, width=4)
+    for x in (43, 128):
+        pen.rounded_rectangle((x, 117, x + 29, 163), 13, fill=trim, outline=INK, width=3)
+        pen.ellipse((x, 148, x + 29, 177), fill=CREAM, outline=INK, width=3)
+    pen.rounded_rectangle((59, 106, 141, 182), 20, fill=coat, outline=INK, width=4)
+    pen.rounded_rectangle((58, 167, 142, 182), 7, fill=CREAM, outline=INK, width=3)
+    for y in (141, 155):
+        pen.ellipse((95, y - 5, 105, y + 5), fill=GOLD, outline=INK, width=2)
+    pen.rounded_rectangle((51, 106, 149, 132), 12, fill=trim, outline=INK, width=3)
+    look = avatar.look_for(person.get("look"), person["id"])
+    tile.alpha_composite(avatar.draw(look, 144, "low" if danger else avatar.mood_for(person)), (28, -8))
+    if danger:
+        pen.ellipse((138, 56, 187, 105), fill=RED, outline=CREAM, width=4)
+        _text(pen, (163, 81), "!", 22, stroke=0)
+    _text(pen, (100, 215), _fit(person["name"], 18, 186), 18, stroke=2)
+    frac = person["hp"] / max(1, person["max_hp"])
+    _bar(pen, (36, 237, 164, 253), frac, GREEN if frac > .35 else RED)
+    return tile
+
+
+def draw_stage(scene):
+    """Wide live diorama. Feather full paintings together and reserve the foreground for the party."""
+    foes = scene["foes"]
+    people = scene["people"]
+    if len(foes) > 4 or len(people) > 8:
+        return draw_scene(scene)
+    stage = _art(scene["art"], W).crop((0, 230, W, 1050)).convert("RGBA")
+    pen = ImageDraw.Draw(stage)
+    n = len(foes)
+    for i, foe in enumerate(foes):
+        cx = (2 * i + 1) * W // (2 * n)
+        size = min(640, W // n + 48)
+        top = (536 - size) // 2
+        art = state_art(foe["art"], foe["state"])
+        if art and (ART_DIR / f"{art}.webp").exists():
+            mask = Image.new("L", (size, size))
+            edge = size // 11
+            ImageDraw.Draw(mask).rounded_rectangle((edge, edge, size - edge, size - edge), size // 5, fill=255)
+            stage.paste(_art(art, size), (cx - size // 2, top), mask.filter(ImageFilter.GaussianBlur(edge * .71)))
+        else:
+            _text(pen, (cx, 265), _fit(foe["name"], 22, size - 80), 22)
+        width = min(220, W // (2 * n) - 28)
+        _bar(pen, (cx - width, 519, cx + width, 539), foe["left"] / max(1, foe["size"]),
+             RED if foe["kind"] == "monster" else GOLD)
+    shade = Image.new("RGBA", stage.size)
+    pen = ImageDraw.Draw(shade)
+    for y in range(215):
+        pen.line((0, 819 - y, W, 819 - y), fill=(22, 11, 20, 232 - y))
+    stage.alpha_composite(shade)
+    pen = ImageDraw.Draw(stage)
+    remaining, total = scene["lives"]
+    for i in range(min(total, 12)):
+        x = 42 + i * 36
+        lit = i < remaining
+        pen.rounded_rectangle((x - 12, 58, x + 12, 100), 6, fill=CREAM if lit else GREY, outline=INK, width=3)
+        pen.line((x, 50, x, 60), fill=INK, width=4)
+        if lit:
+            pen.ellipse((x - 11, 24, x + 11, 54), fill=(255, 147, 34), outline=INK, width=2)
+            pen.ellipse((x - 6, 33, x + 6, 52), fill=HOT)
+    targets = {f["target"] for f in foes if f.get("target")}
+    count = len(people)
+    step = min(210, W // max(1, count))
+    for i, person in enumerate(people):
+        pawn = _pawn(person, person["id"] in targets)
+        if step < 200:
+            pawn = pawn.resize((step, round(step * 1.3)), Image.LANCZOS)
+        stage.alpha_composite(pawn, ((W - step * count) // 2 + i * step + (step - pawn.width) // 2,
+                                     811 - pawn.height))
+    out = io.BytesIO()
+    frames = [stage.convert("RGB")]
+    if targets:
+        # A slow pulse around the threatened pawn. The first frame also works as a still.
+        for radius in (30, 37, 43):
+            frame = frames[0].copy()
+            pen = ImageDraw.Draw(frame, "RGBA")
+            for i, person in enumerate(people):
+                if person["id"] in targets:
+                    scale = min(step / 200, 1)
+                    x = (W - step * count) // 2 + i * step + step // 2 + round(63 * scale)
+                    y = 811 - round(179 * scale)
+                    r = round(radius * scale)
+                    pen.ellipse((x - r, y - r, x + r, y + r), outline=(255, 234, 162, (46 - radius) * 14), width=5)
+            frames.append(frame)
+        frames[0].save(out, "WEBP", save_all=True, append_images=frames[1:], duration=[960, 200, 200, 260],
+                       loop=0, quality=86, method=3)
+    else:
+        frames[0].save(out, "WEBP", quality=86)
+    return out.getvalue()
+
+
+def postcard(card):
+    """First victory photograph, using only the looks and names saved at the time."""
+    photo = Image.new("RGBA", (1280, 920), (250, 232, 187))
+    photo.paste(_art(card["art"], 1232).crop((0, 185, 1232, 935)), (24, 24))
+    boss = _art(state_art(card["boss"], "defeated"), 524)
+    mask = Image.new("L", boss.size)
+    ImageDraw.Draw(mask).ellipse((32, 32, 492, 492), fill=255)
+    photo.paste(boss, (378, 30), mask.filter(ImageFilter.GaussianBlur(25)))
+    party = card["party"]
+    step = min(202, 1200 // max(1, len(party)))
+    for i, p in enumerate(party):
+        size = min(200, step)
+        pawn = _pawn(dict(p, hp=1, max_hp=1, mood="mvp"), False).crop((0, 0, 200, 235))
+        pawn = pawn.resize((size, round(size * 1.175)), Image.LANCZOS)
+        photo.alpha_composite(pawn, ((1280 - len(party) * step) // 2 + i * step, 763 - pawn.height))
+    pen = ImageDraw.Draw(photo)
+    _text(pen, (640, 820), card["zone"], 32, fill=INK, stroke=0)
+    _text(pen, (640, 875), f"RUN {card['run']}    /    {card['name']} defeated", 19,
+          fill=(118, 56, 33), stroke=0)
+    out = io.BytesIO()
+    photo.convert("RGB").save(out, "WEBP", quality=88)
+    return out.getvalue()

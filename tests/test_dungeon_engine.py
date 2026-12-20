@@ -185,16 +185,16 @@ def test_a_move_repeats_every_round_until_the_room_is_done():
     next_round(d)
     assert sum(m.done for m in d.open_problems("monster")) > done
     assert not any("half-heartedly" in line for line in lines_of(d)), "a carried move is a full one"
-    assert store.get_player(1).xp == xp, "but the XP for acting is for showing up and picking"
+    assert store.get_player(1).xp == 2 * xp, "a repeated move earns normal XP"
     move(d, 1)
     next_round(d)
     assert store.get_player(1).xp > xp
-    # someone who never picked a move in this room only swings half-heartedly, for no XP
+    # no order: strategy acts for full XP
     d.exp.orders.clear()
     xp = store.get_player(1).xp
     next_round(d)
-    assert any("swings half-heartedly" in line for line in lines_of(d))
-    assert store.get_player(1).xp == xp
+    assert any("Balanced · attack" in line for line in lines_of(d))
+    assert store.get_player(1).xp > xp
     assert 1 in d.exp.members, "still in: you're in until the floor is done"
     # once the room's done, everyone picks afresh
     last = only_monster(d, monster(d).ref, size=1)
@@ -235,7 +235,7 @@ def test_with_nothing_to_fight_idle_people_lend_a_hand():
     d.exp.orders.clear()  # as if they'd never picked
     next_round(d)
     assert d.problem(99).done > 0, "they wrangle the hazard instead of standing around"
-    assert any("lend a hand" in line for line in lines_of(d))
+    assert any("Balanced · wrangle" in line for line in lines_of(d))
 
 
 def test_veterans_keep_full_rewards_where_monsters_toughen_to_match():
@@ -345,7 +345,7 @@ def test_anyone_can_bandage_a_teammate_and_a_flask_heals_more():
     next_round(d)
     flask = next(line for line in lines_of(d) if "patches up **p2**" in line)
     assert int(flask.split("+")[1].split("*")[0]) > plain
-    assert any("helped you" in n for n in store.get_player(2).news)
+    assert any("restored" in n and "HP to you" in n for n in store.get_player(2).news)
 
 
 def test_handing_over_eggnog_uses_yours():
@@ -1052,6 +1052,7 @@ def test_victory_then_a_short_countdown_to_the_next_expedition():
     assert not d.tick(d.exp.next_at - 1)
     assert d.tick(d.exp.next_at)
     assert d.exp.active and d.exp.number == 2 and d.exp.room.floor == 1
+    assert d.exp.world["album"][d.exp.world["bosses"][-1]]["party"][0]["name"] == "p1"
     assert d.world_level() == 1 and d.exp.world["wins"] == 1, "the world level carries into the next run"
 
 
@@ -1113,7 +1114,7 @@ def simulate(players, days, seed, attendance=0.35, intents=True):
     at night). When they do, they gear up, pick a move: help a badly hurt teammate, guard
     against a huge blow aimed at them, use their ⚡ special when they can (on whatever is
     winding up, if anything), else attack the weakest monster or deal with what's left.
-    Otherwise they stand around."""
+    Otherwise their standing strategy plays."""
     rng = random.Random(seed)
     d, store = make(seed, intents=intents)
     starters = [s.id for s in CONTENT.starters()]
@@ -1168,7 +1169,7 @@ def simulate(players, days, seed, attendance=0.35, intents=True):
                     order = (rng.choice(doors) if doors else monsters[0] if monsters
                              else (choices[0] if choices else None))
                 if order:
-                    d.set_order(uid, f"p{uid}", order, t - 60)
+                    d.set_order(uid, f"p{uid}", order, t - 60, once=True)
         before = d.exp.number
         d.tick(t)
         for log in d.take_logs():
@@ -1479,7 +1480,7 @@ def test_every_round_is_kept_in_the_history():
     move(d, 1)
     move(d, 2, "guard")
     next_round(d)
-    d.exp.orders.clear()  # as if nobody had picked: they swing half-heartedly
+    d.exp.orders.clear()  # as if nobody had picked: their strategies take over
     next_round(d)
     h = store.history
     assert len(h) == 2 and [e["room_round"] for e in h] == [1, 2], h
@@ -1489,7 +1490,7 @@ def test_every_round_is_kept_in_the_history():
     assert orders[1].startswith("attack:") and orders[2] == "guard", orders
     assert all(p["order"] is None for p in h[1]["before"]["party"])
     assert first["before"]["foes"] and "lines" in first and json.dumps(first)
-    assert any("half-heartedly" in line for line in h[1]["lines"])
+    assert any("Balanced · attack" in line for line in h[1]["lines"])
     # a store without a history is fine, and a broken one never stops the game
     del store.history
     store.record_round = lambda e: 1 / 0

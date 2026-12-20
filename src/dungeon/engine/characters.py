@@ -111,6 +111,10 @@ class Player:
     look: dict = field(default_factory=dict)  # their emoji character (see src/dungeon/avatar.py); {} = not made yet
     hats: list = field(default_factory=list)  # hats they've found, to wear in the 🎨 Look panel
 
+    stance: str = "balanced"
+    helpers: dict = field(default_factory=dict)  # recent teammates eligible for a thank-you
+    journal: list = field(default_factory=list)  # latest personal recap, kept between panel edits
+
     # -- serialization --
     def to_dict(self):
         return asdict(self)

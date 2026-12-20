@@ -172,12 +172,14 @@ ANNOUNCEMENTS = [
         "id": "2026-12-19-dungeon-moves-carry",
         "date": "2026-12-19",
         "channel": "dungeon",
-        "title": "Your move keeps going, and the monsters hit back harder",
+        "title": "The Workshop Below · Your party keeps going while you’re away",
         "lines": [
-            "🔁 **Your move now repeats every round** until you change it or the room is done, so the party "
-            "keeps fighting at full strength overnight. Picking a move each hour still earns the round's XP.",
-            "🤲 **Nobody stands around anymore:** with no monsters left, anyone without a move gets to work "
-            "on the trap, hazard or odd find.",
+            "🧭 **Press Play** and choose a move to join, or vote at a fork. Balanced takes over while you’re "
+            "away. Switch to Guardian, Medic, Scout or Striker any time. Automatic actions earn normal XP.",
+            "🔁 Pick a move for one round or tap **Repeat in room**. Choose a strategy to stop repeating.",
+            "📖 Open **History** for earlier rounds and **Scouting report** for party stats and threats. "
+            "Check **Map** after beating a boss for a group photo.",
+            "☕ Someone guarded or healed you? Leave them a private thank-you in **Play**.",
             "💥 **Monsters strike more often, and armor only takes off up to half a blow**, so ordinary hits "
             "matter again. Guard and bandage each other.",
             "🛡️ **A resisted weapon still does something** (no more glancing off for nothing), and your panel "
