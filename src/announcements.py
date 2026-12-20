@@ -168,6 +168,26 @@ ANNOUNCEMENTS = [
             "home with all their loot, and levels, gear and stashes are kept.",
         ],
     },
+    {
+        "id": "2026-12-19-dungeon-moves-carry",
+        "date": "2026-12-19",
+        "channel": "dungeon",
+        "title": "The Workshop Below · Your party keeps going while you’re away",
+        "lines": [
+            "🧭 **Press Play** and choose a move to join, or vote at a fork. Balanced takes over while you’re "
+            "away. Switch to Guardian, Medic, Scout or Striker any time. Automatic actions earn normal XP.",
+            "🔁 Pick a move for one round or tap **Repeat in room**. Choose a strategy to stop repeating.",
+            "📖 Open **History** for earlier rounds and **Scouting report** for party stats and threats. "
+            "Check **Map** after beating a boss for a group photo.",
+            "☕ Someone guarded or healed you? Leave them a private thank-you in **Play**.",
+            "💥 **Monsters strike more often, and armor only takes off up to half a blow**, so ordinary hits "
+            "matter again. Guard and bandage each other.",
+            "🛡️ **A resisted weapon still does something** (no more glancing off for nothing), and your panel "
+            "warns you when a monster resists your weapon, so you can swap to the spare in your bag.",
+            "🎖️ **Veterans keep full coins and loot** in fights where the monsters have toughened to match. "
+            "XP still shrinks on floors far below your level.",
+        ],
+    },
 ]
 
 
