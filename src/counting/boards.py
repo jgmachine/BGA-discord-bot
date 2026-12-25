@@ -40,8 +40,9 @@ def _finish(view, box, new_round):
     return view
 
 
-def event_view(day, collectors, all_time_leader, rounds, new_round=None):
+def event_view(day, collectors, all_time_leader, rounds, new_round=None, stars=()):
     """The 12 Days board. collectors: [(name, days set, gifts)] best first.
+    stars: names of everyone who unwrapped a Christmas star.
     all_time_leader: (name, wins) or None."""
     view = discord.ui.LayoutView(timeout=60)
     box = discord.ui.Container(accent_colour=RED if (day or 0) % 2 else GREEN)
@@ -69,6 +70,8 @@ def event_view(day, collectors, all_time_leader, rounds, new_round=None):
     else:
         box.add_item(discord.ui.TextDisplay(
             "### 🎁 Most gifts\nNobody yet: find a hidden number to earn the first badge!"))
+    if stars:
+        box.add_item(discord.ui.TextDisplay(f"### {christmas.STAR} Found a Christmas star\n" + ", ".join(stars)))
     box.add_item(discord.ui.Separator())
     leader = (f"🦢 All-time: **{all_time_leader[0]}** leads with {_plural(all_time_leader[1], 'win')} · "
               if all_time_leader else "")
@@ -98,7 +101,7 @@ def alltime_view(rows, rounds, festive, new_round=None):
     return _finish(view, box, new_round)
 
 
-def card_view(name, title, bar, wins, next_threshold, rank, players, streak, badges=None, gifts=0):
+def card_view(name, title, bar, wins, next_threshold, rank, players, streak, badges=None, gifts=0, star=False):
     """A player's own card (sent privately). badges: set of days, or None outside the season."""
     view = discord.ui.LayoutView(timeout=60)
     box = discord.ui.Container(accent_colour=RED if badges is not None else GOOSE)
@@ -112,6 +115,7 @@ def card_view(name, title, bar, wins, next_threshold, rank, players, streak, bad
         box.add_item(discord.ui.Separator())
         box.add_item(discord.ui.TextDisplay(
             f"### 🏅 12 Days badges: {len(badges)} of {christmas.EVENT_DAYS}\n"
-            f"{christmas.badge_card(badges)}\n🎁 {christmas.gifts_so_far(gifts)}"))
+            f"{christmas.badge_card(badges)}{' ' + christmas.STAR if star else ''}\n"
+            f"🎁 {christmas.gifts_so_far(gifts)}"))
     view.add_item(box)
     return view
