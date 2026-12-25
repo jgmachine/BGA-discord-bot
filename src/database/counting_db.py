@@ -162,6 +162,11 @@ class CountingDatabase(BaseDatabase):
         results = self._execute("SELECT value FROM xmas_stats WHERE key = ?", (key,))
         return results[0][0] if results else 0
 
+    def star_holders(self):
+        """Everyone who unwrapped a Christmas star (kept as once-only flags)."""
+        rows = self._execute("SELECT key FROM xmas_flags WHERE key LIKE 'xmas-star-%'") or []
+        return {int(key.rsplit("-", 1)[1]) for key, in rows}
+
     def claim_flag(self, key):
         """True the first time a key is claimed, False ever after (once-only posts)."""
         if self._execute("SELECT 1 FROM xmas_flags WHERE key = ?", (key,)):

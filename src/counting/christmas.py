@@ -17,6 +17,8 @@ from zoneinfo import ZoneInfo
 TZ = ZoneInfo("America/Los_Angeles")
 EVENT_START = date(2026, 12, 13)
 EVENT_DAYS = 12
+CHRISTMAS_DAY = date(2026, 12, 25)
+CHRISTMAS = 13  # Round.day on Christmas Day: no verse, gifts or badge, just presents to unwrap
 # The festive look (scoreboard, reactions, HO-nk) lasts through New Year's Day.
 SEASON_END = date(2027, 1, 1)
 
@@ -95,6 +97,34 @@ DAYS = {
 
 NORMAL_RULES = DayRules("", "", "", "", "")
 
+# Christmas Day: egg rules in wrapping paper. Every count is a present, and some hide a star.
+PRESENT, STAR = "🎁", "🌟"
+CHRISTMAS_RULES = DayRules("", "", "", PRESENT, "", targets=5, eggs=True)
+STOCKING_STUFFERS = ("🧦", "🧣", "🧤", "🍪", "🍊", "🍬", "🧸", "🚂", "🪀", "🥔", "🧀", "🪥", "🧻", "🧽", "🕯️", "🥜")
+SILLY_CHANCE = 0.15  # how often a starless present is silly enough to tell everyone about
+SILLY_PRESENTS = (
+    "a fruitcake. The tag says 1987.",
+    "socks. Inside the socks: more socks.",
+    "a jar labelled *Goose Honks (Assorted)*. It's empty now. You heard them leave.",
+    "a gift card with $0.38 left on it.",
+    "the board game you've been asking for! In Finnish. Missing one meeple.",
+    "a smaller box. Inside it, a smaller box. Inside that, a raisin.",
+    "a sweater knitted for someone with three arms.",
+    "a rubber duck. The goose is looking at it very quietly.",
+    "batteries. Toy not included.",
+    "a candle that smells like a rulebook.",
+    "a coupon for one free hug from a goose. Do not redeem it.",
+    "the tape. Just the tape. Somebody ran out of present.",
+    "a spoon. It's a very good spoon.",
+    "a puzzle: 999 of 1,000 pieces.",
+    "a note: *IOU one present. Love, Santa.*",
+    "half a gingerbread house. The bite marks look reindeer-ish.",
+    "a snow globe. It's snowing in there too, and someone's waving.",
+    "a whistle only geese can hear. There are geese outside now.",
+    "a d20. It only rolls sevens.",
+    "last year's calendar, lightly used.",
+)
+
 
 def today(now=None):
     """The current date in Pacific time."""
@@ -109,6 +139,15 @@ def day_number(now=None):
 
 def event_over(now=None):
     return today(now) > EVENT_START + timedelta(days=EVENT_DAYS - 1)
+
+
+def is_christmas(now=None):
+    return today(now) == CHRISTMAS_DAY
+
+
+def round_day(now=None):
+    """Which day's rules a new round gets: 1-12, CHRISTMAS on Dec 25, else None."""
+    return CHRISTMAS if is_christmas(now) else day_number(now)
 
 
 def in_season(now=None):
@@ -135,6 +174,8 @@ def teaser_text():
 
 
 def rules_for(day):
+    if day == CHRISTMAS:
+        return CHRISTMAS_RULES
     return DAYS.get(day, NORMAL_RULES) if day else NORMAL_RULES
 
 
@@ -291,6 +332,35 @@ def coop_closed_text(lost, start):
     return (f"🪺 **The coop closes!** {hens} never hatched (hiding at {where}). "
             f"Tap the {EGG} on your own numbers next time!\n"
             f"🔔 New round: start counting at **{start}**!")
+
+
+def presents_text(start):
+    """Christmas morning's post: the day's one-off rule."""
+    return "\n".join([
+        f"{PRESENT} **It's Christmas morning, and there's a pile of presents under the tree!** 🎄",
+        "",
+        f"{PRESENT} **Every count is a wrapped present.** Tap the {PRESENT} on **your own** number to unwrap it.",
+        f"{STAR} **Five presents every round hide a Christmas star.** Unwrap one to win, and a {STAR} shines "
+        "by your name on the boards. The rest are… well, it's the thought that counts. 🧦🥔🧀",
+        "🎄 The round goes on until all five stars are found. If the count reaches 100 first, Santa takes "
+        "the rest back.",
+        "",
+        "-# Today only. The 12 Days gifts and badges are final: this one's just for fun.",
+        f"🔔 Start counting at **{start}**. Merry Christmas! 🎅",
+    ])
+
+
+def presents_gone_text(lost, start):
+    """Christmas: the count reached the top with stars still wrapped."""
+    where = ", ".join(str(n) for n in sorted(lost))
+    stars = f"{len(lost)} star{'s' if len(lost) != 1 else ''}"
+    return (f"🎅 **Santa takes the rest back!** {stars} never got unwrapped (hiding at {where}). "
+            f"Tap the {PRESENT} on your own numbers next time!\n"
+            f"🔔 More presents! Start counting at **{start}**!")
+
+
+def silly_present_text(name, number, rng=random):
+    return f"{PRESENT} **{name}** unwraps {number}: {rng.choice(SILLY_PRESENTS)}"
 
 
 def ring_text(number, grabbed_by=None):
